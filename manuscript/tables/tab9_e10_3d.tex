@@ -1,0 +1,16 @@
+\begin{table}[htbp]
+\centering
+\caption{3D high-contrast diffusion weak scaling (E10a, $\gamma = 10^6$, $\tau = 1.50$, fixed local interior $12^3$ brick with overlap $\delta = 1 \implies n_i \le 2{,}744$, $k_m = k_c = 8$, single-threaded MKL PARDISO). Two-level Schwarz solvers use Gauss--Radau relative energy stopping ($\mathrm{tol}=10^{-7}$); PyAMG-SA-T uses its native relative residual stopping ($\mathrm{tol}=10^{-7}$, no callback overhead). Reports PCG iterations, wall-clock time (s), CR-Adapt coarse dimension $N_c$, immediate pass rate, and end-to-end speedup over Fresh Sparse GenEO (B1) and Real Warm-Start LOBPCG (B3-LOBPCG).}
+\label{tab:e10_3d_weak}
+\scriptsize
+\setlength{\tabcolsep}{1.7pt}
+\begin{tabular}{@{}cccccccccc@{}}
+\toprule
+Grid ($N_{\mathrm{dof}}$) & $M$ & AMG (it/s) & B1 (it/s) & LOB (it/s) & CR (it/s) & $N_c$ & Pass & /B1 & /LOB \\
+\midrule
+$24^3$ (13,824) & 8 & 17/0.27 & 22/0.78 & 22/0.73 & \textbf{22/0.65} & 25 & 75.0\% & \textbf{1.20$\times$} & \textbf{1.14$\times$} \\
+$36^3$ (46,656) & 27 & 21/0.97 & 24/3.19 & 24/3.05 & \textbf{24/2.55} & 142 & 85.2\% & \textbf{1.25$\times$} & \textbf{1.19$\times$} \\
+$48^3$ (110,592) & 64 & 24/2.42 & 24/8.66 & 24/8.94 & \textbf{23/7.77} & 417 & 70.3\% & \textbf{1.11$\times$} & \textbf{1.15$\times$} \\
+\bottomrule
+\end{tabular}
+\end{table}

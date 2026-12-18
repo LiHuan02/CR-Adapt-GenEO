@@ -1,0 +1,28 @@
+\begin{table}[htbp]
+\centering
+\caption{Verification of Lemma~\ref{lem:energy_partition} (Energy Partition) across $n_g \times n_g$ meshes and contrasts $\gamma$ ($4 \times 4$ overlapping subdomains, $\delta = 2$, $k_m = 4$). The Neumann-type local operator $\widetilde{A}_i = A_i - \operatorname{diag}(s_i)$ satisfies the exact bound $k_m = 4.0000$, whereas directly using the local Dirichlet principal submatrix $A_i = R_i A R_i^T$ violates energy partitioning by orders of magnitude.}
+\label{tab:l1_ratio}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}ccccc@{}}
+\toprule
+Grid $n_g \times n_g$ & $\gamma$ & $k_m$ & Neumann $\lambda_{\max}(\sum R_i^T \widetilde{A}_i R_i, A)$ & Local Dirichlet $A_i = R_i A R_i^T$ \\
+\midrule
+$16 \times 16$ & $10^{2}$ & 4 & \textbf{4.0000} & 177.08 \\
+$16 \times 16$ & $10^{4}$ & 4 & \textbf{4.0000} & 13,830.19 \\
+$16 \times 16$ & $10^{6}$ & 4 & \textbf{4.0000} & 1,379,029.78 \\
+$32 \times 32$ & $10^{2}$ & 4 & \textbf{4.0000} & 192.62 \\
+$32 \times 32$ & $10^{4}$ & 4 & \textbf{4.0000} & 14,338.57 \\
+$32 \times 32$ & $10^{6}$ & 4 & \textbf{4.0000} & 1,428,665.12 \\
+$48 \times 48$ & $10^{2}$ & 4 & \textbf{4.0000} & 143.48 \\
+$48 \times 48$ & $10^{4}$ & 4 & \textbf{4.0000} & 7,750.80 \\
+$48 \times 48$ & $10^{6}$ & 4 & \textbf{4.0000} & 768,113.84 \\
+$64 \times 64$ & $10^{2}$ & 4 & \textbf{4.0000} & 192.61 \\
+$64 \times 64$ & $10^{4}$ & 4 & \textbf{4.0000} & 10,224.42 \\
+$64 \times 64$ & $10^{6}$ & 4 & \textbf{4.0000} & 1,012,447.22 \\
+$128 \times 128$ & $10^{2}$ & 4 & \textbf{4.0000} & 224.73 \\
+$128 \times 128$ & $10^{4}$ & 4 & \textbf{4.0000} & 8,997.56 \\
+$128 \times 128$ & $10^{6}$ & 4 & \textbf{4.0000} & 884,563.81 \\
+\bottomrule
+\end{tabular}
+\end{table}

@@ -1,0 +1,88 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Distribution / packaging
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+env.bak/
+venv.bak/
+
+# Testing & linting caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+
+# IDE and OS files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+ehthumbs.db
+[Dd]esktop.ini
+
+# Multi-agent internal coordination traces
+.agents/
+.codegraph/
+
+# Logs and scratch
+*.log
+scratch/
+
+# LaTeX auxiliary build files
+*.aux
+*.bbl
+*.blg
+*.nav
+*.out
+*.snm
+*.spl
+*.thm
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# Build artifacts & local submission bundle (reproducible via manuscript/package_submission.py)
+output/artifacts/
+output/submission_jsc/
+
+# Local reading notes, documentation, slides & archives (untracked)
+docs/
+report/
+archive/

@@ -1,0 +1,21 @@
+\begin{table}[htbp]
+\centering
+\caption{Candidate source ablation on perturbed high-contrast channels ($48 \times 48$, $\gamma = 10^6$, $\eta = 0.10$, $\mathrm{tol} = 10^{-7}$, exact GenEO $r^*_{\mathrm{tot}} = 56$). Reports mean candidate principal angle $\bar{\theta}_{\max}$ (rad) before certification, immediate pass rate, iterations, convergence status, rank inflation $N_c / r^*_{\mathrm{tot}}$, and wall-clock time (ms). Exact bordered 1-step block power (Cached+BP1) raises the immediate pass rate from 75.0\% to 100.0\% while keeping rank inflation minimal (1.02) with comparable or slightly lower single-query runtime (141.1 vs.\ 144.4 ms), as pre-smoothing offsets the eliminated local repair solves.}
+\label{tab:e3_ablation}
+\scriptsize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+Source & Cert. & $\bar{\theta}_{\max}$ (rad) & Pass & It. & Conv. & $N_c$ & $N_c/r^*$ & Setup (ms) & Total (ms) \\
+\midrule
+None (Empty) & No & 1.5708 & -- & 41 & Yes & 4 & 0.07 & 33.6 & 103.3 \\
+None (Empty) & Yes & 1.5708 & 0.0\% & 18 & Yes & 56 & 1.00 & 176.2 & 208.9 \\
+Low-Freq. & No & 1.4938 & -- & 41 & Yes & 36 & 0.64 & 40.8 & 112.2 \\
+Low-Freq. & Yes & 1.4938 & 0.0\% & 17 & Yes & 58 & 1.04 & 239.5 & 269.8 \\
+Cached ($\eta=0.1$) & No & 0.0257 & -- & 17 & Yes & 57 & 1.02 & 43.7 & 75.4 \\
+Cached ($\eta=0.1$) & Yes & 0.0257 & 75.0\% & 17 & Yes & 57 & 1.02 & 113.0 & 144.4 \\
+Cached+BP1 & No & 0.0165 & -- & 17 & Yes & 57 & 1.02 & 62.2 & 92.4 \\
+Cached+BP1 & Yes & 0.0165 & 100.0\% & 17 & Yes & 57 & 1.02 & 111.2 & 141.1 \\
+\bottomrule
+\end{tabular}
+\end{table}

@@ -1,0 +1,35 @@
+\begin{table}[htbp]
+\centering
+\caption{Local certification vs.\ eigensolve scaling across 2D ($n_i \in [64, 10{,}000]$) and 3D ($n_i \in [64, 10{,}648]$) subdomains, plus floating Neumann subdomains ($n_0 = 1$) at maximum size (equal rank $r_i^+ = k = 6$, full matrix/constraint assembly timed, single-threaded BLAS/MKL; all wall-clock timings in ms). All sparse solvers share the identical Intel MKL PARDISO backend: Sparse Haynsworth $LDL^T$ (Theorem~\ref{thm:haynsworth}, \texttt{mtype=-2}) vs.\ sparse shift-invert ARPACK vs.\ real $5\%$ $A$-norm warm-started preconditioned LOBPCG ($\theta_A \approx 0.05$ rad). Dense \texttt{dsytrf}/\texttt{eigh} are omitted where $n_i > 1{,}600$ (2D) or $n_i > 1{,}000$ (3D). Speedups $\ge 1.00\times$ are bolded.}
+\label{tab:e5_scaling}
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+Dim/$n_i$ & D-$LDL^T$ (ms) & D-\texttt{eigh} (ms) & Hayn.\ (ms) & SI (ms) & LOBPCG (ms) & vs.\ SI & vs.\ LOB. \\
+\midrule
+2D / 64 & 0.41 & 0.69 & \textbf{3.64} & 17.26 & 17.99 & \textbf{4.74$\times$} & \textbf{4.94$\times$} \\
+2D / 256 & 3.12 & 9.12 & \textbf{4.96} & 18.32 & 3.92 & \textbf{3.69$\times$} & 0.79$\times$ \\
+2D / 400 & 15.32 & 23.91 & \textbf{5.36} & 21.47 & 4.95 & \textbf{4.01$\times$} & 0.92$\times$ \\
+2D / 1,024 & 122.09 & 298.30 & \textbf{9.81} & 38.31 & 8.92 & \textbf{3.90$\times$} & 0.91$\times$ \\
+2D / 1,600 & 467.39 & 1037.34 & \textbf{13.54} & 52.21 & 13.38 & \textbf{3.86$\times$} & 0.99$\times$ \\
+2D / 3,600 & -- & -- & \textbf{28.10} & 107.66 & 31.93 & \textbf{3.83$\times$} & \textbf{1.14$\times$} \\
+2D / 6,400 & -- & -- & \textbf{47.04} & 183.70 & 54.37 & \textbf{3.91$\times$} & \textbf{1.16$\times$} \\
+2D / 10,000 & -- & -- & \textbf{67.14} & 289.92 & 97.95 & \textbf{4.32$\times$} & \textbf{1.46$\times$} \\
+\midrule
+3D / 64 & 0.36 & 0.56 & \textbf{3.71} & 5.69 & 3.40 & \textbf{1.53$\times$} & 0.91$\times$ \\
+3D / 216 & 1.86 & 5.72 & \textbf{6.26} & 14.44 & 19.23 & \textbf{2.31$\times$} & \textbf{3.07$\times$} \\
+3D / 512 & 21.90 & 48.89 & \textbf{7.68} & 24.91 & 27.97 & \textbf{3.24$\times$} & \textbf{3.64$\times$} \\
+3D / 1,000 & 126.87 & 262.39 & \textbf{10.95} & 31.94 & 39.29 & \textbf{2.92$\times$} & \textbf{3.59$\times$} \\
+3D / 1,728 & -- & -- & \textbf{19.70} & 49.14 & 67.57 & \textbf{2.49$\times$} & \textbf{3.43$\times$} \\
+3D / 4,096 & -- & -- & \textbf{44.47} & 102.44 & 138.61 & \textbf{2.30$\times$} & \textbf{3.12$\times$} \\
+3D / 8,000 & -- & -- & \textbf{96.82} & 274.12 & 239.67 & \textbf{2.83$\times$} & \textbf{2.48$\times$} \\
+3D / 10,648 & -- & -- & \textbf{135.91} & 339.09 & 363.98 & \textbf{2.49$\times$} & \textbf{2.68$\times$} \\
+\midrule
+2D ($n_0=1$) / 10,000 & -- & -- & \textbf{73.79} & 197.02 & 78.38 & \textbf{2.67$\times$} & \textbf{1.06$\times$} \\
+3D ($n_0=1$) / 10,648 & -- & -- & \textbf{136.91} & 487.81 & 259.80 & \textbf{3.56$\times$} & \textbf{1.90$\times$} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

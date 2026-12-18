@@ -1,0 +1,18 @@
+\begin{table}[htbp]
+\centering
+\caption{Multi-scale preconditioned spectrum of Balanced Two-Level Additive Schwarz $M_{\mathrm{BAS}}^{-1} A$ across contrasts $\gamma \le 10^7$ and subdomain counts $M \in \{9, 16, 64\}$ ($\delta = 2$, $\tau = 1.30$, tight BAS bounds $\mu_* = (k_m \tau)^{-1} = 1/5.2 \approx 0.1923$, $\lambda_{\max} \le k_c = 4.0$, $\kappa^* = k_c k_m \tau = 20.8$).}
+\label{tab:t1_spectrum}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}cccccccc@{}}
+\toprule
+Grid $n_g \times n_g$ & $M$ & $\gamma$ & $N_c$ & $\lambda_{\min}$ & $\lambda_{\max}$ & Obs.\ $\kappa$ & Bounds Hold \\
+\midrule
+$24 \times 24$ & 9 & $10^{3}$ & 17 & 0.9373 & 4.0000 & \textbf{4.27} & Yes \\
+$24 \times 24$ & 9 & $10^{5}$ & 17 & 0.9357 & 4.0000 & \textbf{4.27} & Yes \\
+$24 \times 24$ & 9 & $10^{7}$ & 17 & 0.9357 & 4.0000 & \textbf{4.27} & Yes \\
+$48 \times 48$ & 16 & $10^{6}$ & 57 & 0.8914 & 3.9999 & \textbf{4.49} & Yes \\
+$64 \times 64$ & 64 & $10^{6}$ & 161 & 0.9168 & 3.9999 & \textbf{4.36} & Yes \\
+\bottomrule
+\end{tabular}
+\end{table}

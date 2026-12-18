@@ -1,0 +1,54 @@
+\begin{table}[htbp]
+\centering
+\caption{Equal-quality multi-seed baseline comparison on $48 \times 48$ grids ($M = 16$ subdomains, $\delta = 2$, $\tau = 1.30$, $\mathrm{tol}=10^{-8}$, mean over 5 seeds, single-threaded BLAS/MKL; $\text{Total} = \text{Setup} + \text{Solve}$). B1 (sparse shift-invert) and B2 (dense) match in coarse dimension $N_c$ and iterations; B6 uses a 1-level Additive Schwarz base preconditioner with Ritz vectors recycled from solving the prior query.}
+\label{tab:e2_baselines}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+Problem & Method & Setup (ms) & Solve (ms) & Total (ms) & Iters & $N_c$ \\
+\midrule
+P1 ($\gamma=10^4$) & PyAMG-SA (Default) & 13.97 & 9.67 & 23.64 & 9.8 & -- \\
+ & PyAMG-SA (Tuned) & 41.22 & 11.75 & 52.97 & 10.0 & -- \\
+ & PyAMG-RS & 7.54 & 10.33 & 17.87 & 8.8 & -- \\
+ & GenEO-Sparse (B1) & 602.17 & 34.02 & 636.19 & 17.6 & 57 \\
+ & GenEO-Dense (B2) & 199.07 & 33.43 & 232.50 & 17.6 & 57 \\
+ & Krylov-Recycling (B6) & 15.77 & 34.12 & 49.89 & 21.0 & 16 \\
+ & \textbf{CR-Adapt (Cold)} & 195.90 & 33.58 & 229.48 & 17.6 & 57 \\
+ & \textbf{CR-Adapt (Cached)} & 119.25 & 33.24 & 152.49 & 17.6 & 57 \\
+ & \textbf{CR-Adapt (Cached+BP1)} & 129.24 & 32.34 & 161.58 & 17.6 & 57 \\
+\midrule
+P1 ($\gamma=10^6$) & PyAMG-SA (Default) & 13.86 & 9.98 & 23.84 & 10.0 & -- \\
+ & PyAMG-SA (Tuned) & 36.53 & 10.70 & 47.23 & 10.0 & -- \\
+ & PyAMG-RS & 7.69 & 10.58 & 18.27 & 9.0 & -- \\
+ & GenEO-Sparse (B1) & 581.15 & 33.65 & 614.80 & 17.6 & 57 \\
+ & GenEO-Dense (B2) & 198.67 & 38.38 & 237.05 & 17.6 & 57 \\
+ & Krylov-Recycling (B6) & 15.82 & 39.82 & 55.64 & 21.8 & 16 \\
+ & \textbf{CR-Adapt (Cold)} & 188.63 & 33.08 & 221.71 & 18.0 & 57 \\
+ & \textbf{CR-Adapt (Cached)} & 125.36 & 37.35 & 162.71 & 17.6 & 57 \\
+ & \textbf{CR-Adapt (Cached+BP1)} & 127.59 & 32.43 & 160.02 & 17.6 & 57 \\
+\midrule
+P2 ($\gamma=10^5$) & PyAMG-SA (Default) & 13.40 & 21.66 & 35.06 & 22.0 & -- \\
+ & PyAMG-SA (Tuned) & 41.66 & 20.71 & 62.37 & 20.0 & -- \\
+ & PyAMG-RS & 7.55 & 12.58 & 20.13 & 10.8 & -- \\
+ & GenEO-Sparse (B1) & 586.45 & 36.06 & 622.51 & 19.6 & 60 \\
+ & GenEO-Dense (B2) & 192.26 & 36.54 & 228.80 & 19.6 & 60 \\
+ & Krylov-Recycling (B6) & 16.33 & 79.35 & 95.68 & 50.0 & 16 \\
+ & \textbf{CR-Adapt (Cold)} & 175.74 & 36.22 & 211.96 & 19.6 & 60 \\
+ & \textbf{CR-Adapt (Cached)} & 186.50 & 36.73 & 223.23 & 19.6 & 60 \\
+ & \textbf{CR-Adapt (Cached+BP1)} & 123.08 & 38.67 & 161.75 & 19.6 & 60 \\
+\midrule
+P3 (GRF $\sigma=2$) & PyAMG-SA (Default) & 14.29 & 7.43 & 21.72 & 7.2 & -- \\
+ & PyAMG-SA (Tuned) & 38.91 & 8.04 & 46.95 & 7.6 & -- \\
+ & PyAMG-RS & 8.04 & 8.15 & 16.19 & 6.6 & -- \\
+ & GenEO-Sparse (B1) & 533.01 & 32.96 & 565.97 & 18.4 & 50 \\
+ & GenEO-Dense (B2) & 191.51 & 33.92 & 225.43 & 18.4 & 50 \\
+ & Krylov-Recycling (B6) & 15.12 & 28.32 & 43.44 & 17.0 & 16 \\
+ & \textbf{CR-Adapt (Cold)} & 186.18 & 34.03 & 220.21 & 18.4 & 50 \\
+ & \textbf{CR-Adapt (Cached)} & 94.40 & 34.23 & 128.63 & 18.4 & 50 \\
+ & \textbf{CR-Adapt (Cached+BP1)} & 118.50 & 33.04 & 151.54 & 18.4 & 50 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

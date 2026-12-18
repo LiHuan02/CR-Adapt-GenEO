@@ -1,0 +1,19 @@
+\begin{table}[htbp]
+\centering
+\caption{Ill-conditioned floating-point sweep across contrasts $\gamma \in [10^4, 10^{12}]$ (including $\gamma = 10^{11}$) at near-threshold perturbation $\delta_{\tau} = 10^{-6}$ (9 subdomains per contrast). Reports minimum equilibrated $\mathrm{rcond}_1(\widehat{\mathcal{K}}_s)$, maximum observed pivot growth $\rho_{\mathrm{obs}}$, exact reconstructed backward error $\norm{\widehat{L}\widehat{D}\widehat{L}^T - \widehat{\mathcal{K}}_s}_2/\norm{\widehat{\mathcal{K}}_s}_2$, dense Weyl ratio $\eta_{\mathrm{Weyl},\max}$ (passes iff $\eta_{\mathrm{Weyl}} < 1$), and false-negative (FN) / over-rejection (OR) rates for 1-sided $LDL^T$ (1S), Dense Weyl (DW), Sparse Haynsworth Weyl (SW), and Rump's verified SPD check (R) \cite{rump2006verification}.}
+\label{tab:e7_fp}
+\scriptsize
+\setlength{\tabcolsep}{1.8pt}
+\begin{tabular}{@{}ccccccc@{}}
+\toprule
+$\gamma$ & $\min \mathrm{rcond}_1$ & $\rho_{\max}$ & Bwd Err & $\eta_{\mathrm{Weyl},\max}$ & FN (1S/DW/SW/R) & OR (1S/DW/SW/R) \\
+\midrule
+$10^{4}$ & $2.17 \times 10^{-8}$ & 1.19 & $3.55 \times 10^{-16}$ & $5.42 \times 10^{-6}$ & 0.0/0.0/0.0/0.0\% & 0.0/0.0/0.0/0.0\% \\
+$10^{6}$ & $2.22 \times 10^{-8}$ & 1.19 & $3.11 \times 10^{-16}$ & $4.71 \times 10^{-5}$ & 0.0/0.0/0.0/0.0\% & 0.0/0.0/0.0/0.0\% \\
+$10^{8}$ & $5.15 \times 10^{-10}$ & 1.19 & $3.18 \times 10^{-16}$ & $4.67 \times 10^{-2}$ & 0.0/0.0/0.0/0.0\% & 0.0/0.0/66.7/11.1\% \\
+$10^{10}$ & $5.16 \times 10^{-12}$ & 1.19 & $4.44 \times 10^{-16}$ & $4.48 \times 10^{1}$ & 0.0/0.0/0.0/0.0\% & 0.0/66.7/66.7/55.6\% \\
+$10^{11}$ & $5.16 \times 10^{-13}$ & 1.19 & $2.43 \times 10^{-16}$ & $1.57 \times 10^{3}$ & 11.1/0.0/0.0/0.0\% & 55.6/66.7/66.7/55.6\% \\
+$10^{12}$ & $4.76 \times 10^{-18}$ & 1.19 & $3.77 \times 10^{-16}$ & $1.08 \times 10^{8}$ & 0.0/0.0/0.0/0.0\% & 66.7/66.7/66.7/55.6\% \\
+\bottomrule
+\end{tabular}
+\end{table}

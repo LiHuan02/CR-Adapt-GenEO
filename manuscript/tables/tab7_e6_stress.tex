@@ -1,0 +1,33 @@
+\begin{table}[htbp]
+\centering
+\caption{Stress tests (E6; all timings in ms): (a) scalar composite channels+inclusions at $\gamma = 10^7$ ($\mathrm{tol} = 10^{-6}$, $\tau = 1.30$, reporting final relative residual); (b) 2D heterogeneous composite plane-strain $Q_1$ linear elasticity ($N_{\mathrm{dof}} = 1922$, $E_{\max}/E_{\min} = 10^6$, $\tau_{\mathrm{el}} = 2.0$, analytic $n_0 = 3$ floating rigid-body kernel modes, 16/16 subdomains certified) for $\nu \in \{0.35, 0.48\}$, reporting exact relative $A$-norm error $\|u^* - u_k\|_A / \|u^*\|_A$ for every solver. Even with $2 \times 2$ BSR blocks and all 3 exact rigid-body near-nullspace modes (RBM), PyAMG-SA stalls on disconnected stiff phases, whereas Certified GenEO and CR-Adapt (Cached+BP1) converge uniformly in $\le 15$ iterations.}
+\label{tab:e6_stress}
+\scriptsize
+\setlength{\tabcolsep}{2.6pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+Problem & Method & Setup (ms) & Solve (ms) & Total (ms) & It. & Err./Res. & $N_c$ \\
+\midrule
+Scalar ($\gamma=10^7$) & PyAMG-SA (Default) & 17.9 & 35.3 & 53.2 & 39 & $3.24 \times 10^{-7}$ & -- \\
+ & PyAMG-SA (Tuned) & 45.2 & 40.8 & 86.0 & 39 & $9.53 \times 10^{-7}$ & -- \\
+ & PyAMG-RS & 7.6 & 13.3 & 20.9 & 11 & $2.00 \times 10^{-7}$ & -- \\
+ & GenEO-Dense (B2) & 189.2 & 30.6 & 219.7 & 16 & $6.95 \times 10^{-7}$ & 65 \\
+ & \textbf{CR-Adapt (Rel. Residual)} & 267.7 & 36.5 & 304.2 & 19 & $7.92 \times 10^{-7}$ & 67 \\
+ & \textbf{CR-Adapt (Rel. Energy)} & 258.7 & 24.0 & 282.7 & 12 & $1.61 \times 10^{-3}$ & 67 \\
+\midrule
+Elast.\ ($\nu=0.35$) & PyAMG-SA (RBM, Default) & 17.6 & 435.5 & 453.1 & 300 & $1.36 \times 10^{-3}$ & -- \\
+ & PyAMG-SA (RBM, Tuned) & 61.6 & 467.8 & 529.3 & 300 & $7.55 \times 10^{-3}$ & -- \\
+ & PyAMG-RS & 9.0 & 339.6 & 348.7 & 300 & $1.29 \times 10^{-1}$ & -- \\
+ & \textbf{Certified GenEO (Cold)} & 391.1 & 80.8 & 471.9 & 13 & $2.36 \times 10^{-7}$ & 455 \\
+ & \textbf{CR-Adapt (Cached+BP1)} & 373.5 & 84.9 & 458.4 & 13 & $2.36 \times 10^{-7}$ & 455 \\
+\midrule
+Elast.\ ($\nu=0.48$) & PyAMG-SA (RBM, Default) & 16.5 & 437.8 & 454.3 & 300 & $4.19 \times 10^{-2}$ & -- \\
+ & PyAMG-SA (RBM, Tuned) & 58.3 & 486.3 & 544.6 & 300 & $4.51 \times 10^{-2}$ & -- \\
+ & PyAMG-RS & 8.0 & 305.1 & 313.1 & 300 & $6.72 \times 10^{-1}$ & -- \\
+ & \textbf{Certified GenEO (Cold)} & 417.0 & 97.2 & 514.2 & 15 & $2.39 \times 10^{-7}$ & 496 \\
+ & \textbf{CR-Adapt (Cached+BP1)} & 433.4 & 94.7 & 528.1 & 15 & $2.40 \times 10^{-7}$ & 496 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

@@ -1,0 +1,717 @@
+\RequirePackage{fix-cm}
+\documentclass[smallextended,envcountsect,envcountsame]{svjour3}
+\smartqed
+
+\usepackage{amsmath,amssymb,amsfonts,bm,amsopn}
+\let\proof\relax
+\let\endproof\relax
+\usepackage{amsthm}
+\usepackage{graphicx}
+\graphicspath{{../}}
+\usepackage{booktabs}
+\usepackage{algorithm,algorithmic}
+\usepackage{cite}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{xurl}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,urlcolor=blue!60!black,plainpages=false,pdfpagelabels,pdfauthor={Huanhuan Li}]{hyperref}
+
+\newcommand{\doi}[1]{\href{https://doi.org/#1}{\nolinkurl{https://doi.org/#1}}}
+\journalname{Journal of Scientific Computing}
+
+% Load 100% auto-generated benchmark macros from output/experiments_data.json
+\input{tables/metrics_macros}
+
+% Unified section-based theorem numbering is provided by svjour3 options
+% [envcountsect,envcountsame] (matching Definition 3.1 .. Theorem 6.1, Lemma A.1).
+
+% Mathematical Shortcuts
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\norm}[1]{\left\lVert#1\right\rVert}
+\newcommand{\abs}[1]{\left\lvert#1\right\rvert}
+\newcommand{\inner}[2]{\left\langle#1, #2\right\rangle}
+\newcommand{\Th}{\mathcal{T}_h}
+\newcommand{\Atilde}{\widetilde{A}}
+\newcommand{\Kbord}{\mathcal{K}}
+\newcommand{\Wstar}{W^*}
+\newcommand{\What}{\widehat{W}}
+\newcommand{\In}{\operatorname{In}}
+\DeclareMathOperator{\diag}{diag}
+\DeclareMathOperator{\range}{range}
+\DeclareMathOperator{\nullsp}{null}
+
+\begin{document}
+
+\title{Inertia-Certified Reuse and Repair of GenEO Coarse Spaces for Sequences of High-Contrast Problems}
+\titlerunning{Inertia-Certified Reuse and Repair of GenEO Coarse Spaces}
+
+\author{Huanhuan Li}
+\authorrunning{H. Li}
+
+\institute{H. Li \at
+              School of Mathematics and Statistics, Wuhan University, Wuhan 430072, China \\
+              \email{huanli@whu.edu.cn} \\
+              ORCID: \href{https://orcid.org/0009-0006-6822-3499}{0009-0006-6822-3499}
+}
+
+\date{Received: date / Accepted: date}
+
+\maketitle
+
+\begin{abstract}
+Two-level overlapping Schwarz preconditioners equipped with GenEO (Generalized Eigenproblems in the Overlap) coarse spaces achieve contrast-independent convergence for multiscale elliptic partial differential equations (PDEs), yet solving localized generalized eigenproblems on every subdomain dominates setup time across sequences of related systems, whereas uncertified reuse risks silently omitting low-energy interface modes and destroying robustness. We propose CR-Adapt, an algebraic certification, pre-smoothing, and targeted repair framework for two- and three-dimensional symmetric diagonally dominant M-matrix discretizations and elementwise symmetric positive semidefinite finite element assemblies. For any candidate local coarse basis, a single power-of-2 equilibrated symmetric indefinite factorization of a bordered saddle-point matrix---dispatched to dense LAPACK \texttt{dsytrf} ($n_i \le 400$) or a sparse Intel MKL PARDISO Haynsworth engine ($n_i > 400$)---decides, via Gould's bordered inertia theorem, whether the local spectral defect satisfies the GenEO threshold $\tau$ without computing eigenvectors, while returning the exact deficit count $n_e$ and rank oracle $r_i^*$. Using Neumann-type local operators with zero-eigensolve kernels, we prove an exact energy partition bound, the tight Balanced Additive Schwarz bound $\kappa(M_{\mathrm{BAS}}^{-1} A) \le k_c k_m \tau_{\max}$, an audited Weyl floating-point inertia stability theorem with a conservative guard-margin fail-safe up to contrast $\gamma = 10^{12}$, and a contrast-independent $s$-step bordered power angle bound ($\ENineCritGainOne\times$ critical-angle gain) sharing its factorization for deflated block-Krylov repair. Across 2D/3D scalar benchmarks ($N_{\mathrm{dof}} \le \ETenMaxDofs$), 2D composite elasticity, equal-rank Haynsworth scaling up to $n_i = \EFiveThreeDMaxNi$, an 8-step 3D topology-jump sequence ($\ETenSeqSpeedupBOne\times$ speedup), and an adversarial percolation counterexample, the certificate attains $\EOneCertAcc$ exact agreement on $\EOneIndTrials$ random PDEs.
+\keywords{Overlapping Schwarz methods \and GenEO coarse spaces \and Bordered matrix inertia \and Haynsworth inertia additivity \and Coarse space recycling \and High-contrast multiscale PDEs}
+\subclass{65N55 \and 65F08 \and 65F15 \and 65N22}
+\end{abstract}
+
+% =========================================================================
+% SECTION 1: INTRODUCTION
+% =========================================================================
+\section{Introduction}
+\label{sec:intro}
+
+The numerical solution of second-order elliptic partial differential equations with high-contrast, multiscale coefficients,
+\begin{equation}
+\label{eq:elliptic_pde}
+-\nabla \cdot \bigl(a(\boldsymbol{x}) \nabla u(\boldsymbol{x})\bigr) = f(\boldsymbol{x}) \quad \text{in } \Omega \subset \R^d, \quad u = 0 \quad \text{on } \partial \Omega,
+\end{equation}
+and vector-valued linear elasticity with discontinuous material moduli arises across subsurface reservoir modeling, composite mechanics, and geophysical inversion \cite{babuska1978numerical, hou1997multiscale, efendiev2009multiscale}. When coefficient contrast reaches $\gamma := a_{\max}/a_{\min} \ge 10^6$ with channels or inclusions crossing subdomain interfaces, discretized systems $A u = f$ have condition numbers scaling as $\mathcal{O}(\gamma h^{-2})$.
+
+\subsection{Two-Level Schwarz Methods and the Uncertified Reuse Dilemma}
+Two-level overlapping Schwarz preconditioners combine localized subdomain solves with a global coarse space $V_0 = \range(R_0^T)$ \cite{toselli2005domain, dolean2015introduction}. Classical coarse spaces (such as Nicolaides constants \cite{nicolaides1987deflation}) lose contrast robustness when high-conductivity channels cross subdomain interfaces. Following Dirichlet-to-Neumann spectral coarse spaces \cite{nataf2011coarse}, the GenEO framework \cite{spillane2014abstract, spillane2021abstract}, its parallel HPDDM implementation \cite{jolivet2013scalable}, and fully algebraic variants \cite{aldaas2023efficient, aldaas2025robust, gouarin2024fully} restore contrast-independent convergence by solving a localized generalized eigenvalue problem (GEVP) on each overlapping subdomain $\Omega_i^\delta$:
+\begin{equation}
+\label{eq:geneo_gevp_intro}
+B_i v = \lambda \Atilde_i v, \quad B_i := D_i A_i D_i,
+\end{equation}
+retaining all eigenmodes with $\lambda > \tau$ for a chosen threshold $\tau > 0$.
+
+In multi-query applications (parametric sweeps, time stepping, and inverse problems), repeatedly solving local GEVPs via Implicitly Restarted Lanczos/ARPACK \cite{lehoucq1998arpack} or preconditioned LOBPCG \cite{knyazev2001toward} dominates two-level Schwarz setup \cite{aldaas2023efficient, ye2024robust}. Reusing cached bases from prior queries or external surrogate predictors \cite{heinlein2019machine, heinlein2021machine, liu2024learning} can reduce eigensolve work, but uncertified reuse carries a structural risk: omitting even a single low-energy interface mode destroys the spectral guarantee and can trigger Krylov stagnation.
+
+\subsection{Related Work}
+Our work intersects four lines of research:
+\begin{itemize}
+    \item \textbf{Adaptive Domain Decomposition Coarse Spaces}: Adaptive spectral coarse spaces were pioneered in iterative substructuring for BDDC and FETI-DP \cite{mandel2007adaptive, klawonn2015feti, pechstein2017unified} and generalized to overlapping Schwarz methods via DtN and GenEO coarse spaces \cite{nataf2011coarse, spillane2014abstract, jolivet2013scalable, dolean2015introduction, spillane2021abstract, bootland2025robust} as well as fully algebraic variants \cite{aldaas2023efficient, gouarin2024fully, aldaas2025robust}. These methods construct robust coarse spaces from scratch via local GEVPs, without an algebraic certificate to verify or incrementally repair a reused basis when material parameters evolve.
+    \item \textbf{Krylov Subspace Recycling}: GCRO-DR and deflated CG \cite{parks2006recycling, tang2009theoretical} recycle global approximate invariant subspaces across sequences of linear systems, but lack localized partition-of-unity support to control newly emerging high-contrast interface modes when channels shift.
+    \item \textbf{Spectral Slicing and Verified Definiteness}: Sylvester inertia counting via Bunch--Kaufman symmetric indefinite $LDL^T$ factorization \cite{bunch1977some, ashcraft1998accurate} is standard in shifted block Lanczos eigensolvers \cite{grimes1994shifted}, while Rump's verified Cholesky test \cite{rump2006verification} provides rigorous floating-point positive definiteness certificates. We combine these ideas with Gould's bordered inertia theorem \cite{gould1985inertia}, Haynsworth additivity \cite{haynsworth1968determination}, and sparse symmetric indefinite factorization \cite{schenk2004solving, schenk2006fast} to certify constrained GenEO Rayleigh quotients.
+    \item \textbf{Surrogate Predictors for Coarse Spaces}: Data-driven predictors for adaptive constraints \cite{heinlein2019machine, heinlein2021machine, liu2024learning, kopanicakova2025deeponet} operate open-loop without an algebraic pass/fail test; our certification and repair framework acts as a pluggable verification layer for any candidate source.
+\end{itemize}
+
+\subsection{Contributions and Scope}
+This paper answers: \emph{Given an arbitrary candidate local coarse basis $W_i$, how can one decide algebraically whether it satisfies the GenEO threshold $\tau$, improve its alignment cheaply before certification, count exact missing modes on failure, and repair it with verified spectral and floating-point bounds?}
+
+Our contributions are:
+\begin{enumerate}
+    \item \textbf{Bordered Matrix Inertia Certificate, Sparse Haynsworth Engine, and Exact Rank Oracle (Theorems~\ref{thm:inertia_cert} and \ref{thm:haynsworth}, Corollary~\ref{cor:rank_oracle})}: A single equilibrated block $LDL^T$ factorization of a bordered saddle-point matrix $\Kbord_i(\tau)$ incorporating $K_i = \ker \Atilde_i$---evaluated via dense \texttt{dsytrf} for $n_i \le 400$ and sparse symmetric indefinite Intel MKL PARDISO Haynsworth decomposition (\texttt{mtype=-2}) for $n_i > 400$---decides $\hat{\tau}_i(W_i) \le \tau$ without computing eigenvectors, returns the exact deficit count $n_e$, and provides an exact rank oracle $r_i^*$ from an empty trial space.
+    \item \textbf{Unified 2D/3D Tight Spectral Bound for Balanced Additive Schwarz (Lemma~\ref{lem:energy_partition}, Theorem~\ref{thm:spectral_bound})}: Using Neumann-type local matrices $\Atilde_i = A_i - \diag(s_i)$ for SDDM discretizations with $\mathcal{O}(\operatorname{nnz}(A_i))$ graph-component kernel extraction (and elementwise SPSD Neumann assembly with analytic $n_0 = 3$ rigid-body modes for 2D linear elasticity), we prove an exact energy partition bound ($k_m = 4$ in 2D, $k_m = 8$ in 3D) and the tight Balanced Additive Schwarz condition number bound $\kappa(M_{\mathrm{BAS}}^{-1} A) \le k_c k_m \tau_{\max}$.
+    \item \textbf{Audited Floating-Point Inertia Stability and Guard-Margin Fail-Safe (Theorem~\ref{thm:weyl_fp}, Proposition~\ref{prop:guard_margin})}: Combining Weyl's perturbation theorem with power-of-2 equilibration, observed Bunch--Kaufman pivot growth $\rho_{\mathrm{obs}}$, $\mathrm{rcond}_1$, and matrix-assembly cancellation bounds yields a computable stability gate $\eta_{\mathrm{Weyl}, i} < 1$ (complemented by Hager 1-norm monitoring on sparse Haynsworth blocks) and a conservative guard-margin fail-safe proposition, audited against exact reconstructed backward errors and Rump's verified SPD test \cite{rump2006verification} up to $\gamma = 10^{12}$.
+    \item \textbf{Contrast-Independent $s$-Step Mode-Weighted Angle Bound and Shared Sparse Bordered Repair (Theorem~\ref{thm:predictor_angle})}: We prove that $s \ge 1$ steps of sparse exact bordered saddle-point block power satisfy $\hat{\tau}_i(\What^{(s)}) \le \lambda_{r+1} + \Phi_s \tan^2\theta_{\max}$ for \emph{any} rank-$r$ candidate subspace with universal contrast-independent bound $\Phi_s \le \lambda_{r+1} (2s-1)^{2s-1} / (2s)^{2s}$ ($\Phi_1 \le \lambda_{r+1}/4$), raising $\theta_{\mathrm{crit}}$ by $\ENineCritGainOne\times$ (from $\ENineThetaCritZero$ rad to $\ENineThetaCritOneGen$ rad) uniformly over both extreme high-contrast modes ($j=1$) and near-threshold modes ($j=r$). The same sparse bordered factorization drives deflated block-Krylov repair of deficient subdomains (Algorithm~\ref{alg:cradapt}, Figure~\ref{fig:architecture}).
+    \item \textbf{Fully Automated 2D and 3D Scientific Evaluation (Section~\ref{sec:experiments}, Appendix~\ref{app:reproducibility})}: Every table, vector PDF figure, and inline metric is auto-generated from a single JSON log under single-threaded BLAS/MKL across equal-quality baselines (rigid-body-equipped PyAMG \cite{bell2022pyamg}, equal-threshold sparse/dense GenEO, real warm-started preconditioned LOBPCG \cite{knyazev2001toward}, post-detection caching, coefficient-norm heuristic triggers, and 1-level Schwarz Krylov recycling), equal-rank 2D/3D sparse Haynsworth scaling up to $n_i = \EFiveThreeDMaxNi$ (including floating $n_0=1$ subdomains), 3D weak scaling up to $N_{\mathrm{dof}} = \ETenMaxDofs$ ($M = \ETenMaxM$) with an 8-step 3D topology-jump sequence, 2D composite elasticity, and an adversarial percolation-bridging counterexample.
+\end{enumerate}
+
+% =========================================================================
+% SECTION 2: PRELIMINARIES
+% =========================================================================
+\section{Problem Formulation and Preliminaries}
+\label{sec:prelim}
+
+\subsection{Discrete Setting and Domain Decomposition}
+Let $\Omega = (0,1)^d$ ($d \in \{2, 3\}$) be discretized on a fine mesh $\Th$ having $N_{\mathrm{dof}}$ interior degrees of freedom (in structured benchmarks, $n_g$ denotes grid intervals per side in 2D, giving $N_{\mathrm{dof}} = (n_g - 1)^2$, and interior grid points per side in 3D, giving $N_{\mathrm{dof}} = n_g^3$), yielding an SPD linear system $A u = f$. For 2D/3D scalar diffusion we assume $A$ is a \emph{symmetric diagonally dominant M-matrix (SDDM)}, i.e., a Stieltjes matrix ($A = A^T \succ 0$, $a_{jj} > 0$, $a_{jl} \le 0$ for $l \ne j$) with nonnegative row sums $\sigma_j := \sum_{l=1}^{N_{\mathrm{dof}}} a_{jl} \ge 0$ for every $j$ (satisfied automatically by standard 5-point/7-point harmonic-averaged finite-difference schemes and by non-obtuse $P_1$ or square $Q_1$ conforming finite elements); general conforming finite-element discretizations---including obtuse $P_1$, stretched $Q_1$, higher-order $P_k/Q_k$, and vector-valued linear elasticity (Section~\ref{sec:e6})---instead use elementwise SPSD Neumann assembly.
+
+Let $\{\Omega_i\}_{i=1}^M$ be a non-overlapping partition extended by $\delta \ge 1$ mesh layers to form overlapping subdomains $\{\Omega_i^\delta\}_{i=1}^M$, with boolean restriction $R_i \in \R^{n_i \times N_{\mathrm{dof}}}$, DOF multiplicity $\mu_{\mathrm{ov}}(j) := \#\{i : j \in \Omega_i^\delta\}$, maximum multiplicity $k_m := \max_j \mu_{\mathrm{ov}}(j)$, and diagonal partition of unity $(D_i)_{jj} := 1 / \mu_{\mathrm{ov}}(\operatorname{global}(j))$ satisfying
+\begin{equation}
+\label{eq:pou_identity}
+\sum_{i=1}^M R_i^T D_i R_i = I_{N_{\mathrm{dof}}}.
+\end{equation}
+Let $k_c$ be the coloring number of the subdomain coupling graph ($R_i A R_j^T = 0$ for distinct $i, j$ of the same color; $k_c = 4$ for 2D and $k_c = 8$ for 3D Cartesian partitions for modest overlap, $\delta < H/2$). For any real symmetric matrix $S$, we write its inertia as $\In(S) = (n_+(S), n_-(S), n_0(S))$, denoting the counts of positive, negative, and zero eigenvalues, respectively.
+
+\subsection{Neumann-Type Local Operators and Zero-GEVP Kernel Extraction}
+For each subdomain $i \in \{1, \dots, M\}$, define the local Dirichlet matrix $A_i := R_i A R_i^T$, the off-subdomain flux vector
+\begin{equation}
+\label{eq:si_def}
+(s_i)_j := \sum_{l \notin \Omega_i^\delta} \abs{a_{jl}} = \sum_{l=1}^{N_{\mathrm{dof}}} \abs{a_{jl}} - \sum_{l \in \Omega_i^\delta} \abs{a_{jl}}, \quad j \in \Omega_i^\delta,
+\end{equation}
+and the Neumann-type local matrix
+\begin{equation}
+\label{eq:atilde_neumann}
+\Atilde_i := A_i - \diag(s_i).
+\end{equation}
+Because $A$ is SDDM ($\sigma_j \ge 0$), $\Atilde_i$ is SPSD with quadratic form
+\begin{equation}
+\label{eq:atilde_quadratic}
+v^T \Atilde_i v = \sum_{\substack{j < k \\ j, k \in \Omega_i^\delta}} \abs{a_{jk}} (v_j - v_k)^2 + \sum_{j \in \Omega_i^\delta} \sigma_j v_j^2 \ge 0,
+\end{equation}
+where $\sigma_j \ge 0$ is the global Dirichlet boundary conductance. Consequently, the kernel basis $K_i \in \R^{n_i \times n_{0,i}}$ spanning $\ker \Atilde_i$ ($n_{0,i} := \dim \ker \Atilde_i$, full column rank) consists exactly of indicator constant vectors on connected components of the subdomain graph of $A_i$ that have zero boundary clamping ($\sigma_j = 0$ on every node $j$ in the component, identified directly from the topological Dirichlet boundary mask when provided by the mesh partition---immune to extreme $\gamma \ge 10^{11}$ interior plates next to unit-conductivity boundary rings---or via tight nodewise relative row sums $\abs{\sigma_j} \le 10^{-14} \max(1, \abs{a_{jj}})$ for purely algebraic inputs), extracted in $\mathcal{O}(\operatorname{nnz}(A_i))$ time without any eigensolve. For 2D plane-strain linear elasticity (Section~\ref{sec:e6}) on a connected, non-hinged mesh with positive element moduli $E_e > 0$ and non-degenerate Dirichlet clamping, we assemble $\Atilde_i = \sum_{e \subset \Omega_i^\delta} K^{(e)}$ over elements $e$ whose interior lies in $\Omega_i^\delta$; on floating interior subdomains, $K_i$ is given analytically by the $n_{0,i} = 3$ orthonormalized rigid-body modes (two translations and one infinitesimal rotation), again with zero eigensolves. We set $B_i := D_i A_i D_i$ (strictly SPD) and define the constrained subspace
+\begin{equation}
+\label{eq:ui_def}
+U_i := \{ v \in \R^{n_i} : K_i^T B_i v = 0 \},
+\end{equation}
+on which $\Atilde_i$ is strictly positive definite.
+
+\subsection{Balanced Two-Level Additive Schwarz Preconditioner}
+Given local coarse bases $W_i = [K_i, W_i^+] \in \R^{n_i \times r_i}$ with $W_i^+ \subset U_i$ and $W_i^{+T} \Atilde_i W_i^+ = I_{r_i^+}$, assemble the sparse prolongation matrix
+\[
+R_{0,\mathrm{raw}}^T := [R_1^T D_1 W_1,\; \dots,\; R_M^T D_M W_M]
+\]
+(each column has local support $\mathcal{O}(n_i) \ll N_{\mathrm{dof}}$). To guarantee invertibility and unit conditioning of the Galerkin coarse matrix without ever forming a dense $N_{\mathrm{dof}} \times N_c$ array, we $A$-normalize the nonzero sparse columns to obtain $R_{0,\mathrm{sp}}^T$, compute the small $N_{c,\mathrm{valid}} \times N_{c,\mathrm{valid}}$ Gram matrix $A_{0,\mathrm{scaled}} = R_{0,\mathrm{sp}} A R_{0,\mathrm{sp}}^T$, eigendecompose $A_{0,\mathrm{scaled}}$, and retain modes above the near-machine-precision threshold $\epsilon_{\mathrm{prune}} = 10^{-14} \lambda_{\max}$ in a small dense factor $T_0 \in \R^{N_{c,\mathrm{valid}} \times N_c}$. The resulting factored basis $R_0^T := R_{0,\mathrm{sp}}^T T_0$ satisfies $A_0 = R_0 A R_0^T = T_0^T A_{0,\mathrm{scaled}} T_0 = I_{N_c}$ directly, avoiding redundant sparse re-assembly of $R_0 A R_0^T$.
+
+With $A$-orthogonal projection $P_0 := R_0^T A_0^{-1} R_0 A$ and unweighted additive local operator $M_{\mathrm{add}}^{-1} := \sum_{i=1}^M R_i^T A_i^{-1} R_i$, the \emph{Balanced Two-Level Additive Schwarz} (BAS) preconditioner is
+\begin{equation}
+\label{eq:bas_def}
+M_{\mathrm{BAS}}^{-1} := R_0^T A_0^{-1} R_0 + (I - P_0) \left( \sum_{i=1}^M R_i^T A_i^{-1} R_i \right) (I - P_0^T).
+\end{equation}
+This symmetric positive definite operator satisfies $M_{\mathrm{BAS}}^{-1} A v = v$ on $V_0 = \range(R_0^T)$ and matches the tight balanced additive proof in Appendix~\ref{app:proof_t1} directly \cite{toselli2005domain, tang2009theoretical, dolean2015introduction}.
+
+% =========================================================================
+% SECTION 3: THEORY
+% =========================================================================
+\section{Certified Coarse Spaces and Spectral Bounds}
+\label{sec:theory}
+
+\begin{definition}[Local Spectral Defect]
+For subdomain $i$ with kernel $K_i$ and candidate basis $W_i^+ \subset U_i$,
+\begin{equation}
+\label{eq:spectral_defect_def}
+\hat{\tau}_i(W_i) := \max_{\substack{v \in U_i \setminus \{0\} \\ W_i^{+T} \Atilde_i v = 0}} \frac{v^T B_i v}{v^T \Atilde_i v},
+\end{equation}
+with $\hat{\tau}_i(W_i) := 0$ if $\{v \in U_i : W_i^{+T} \Atilde_i v = 0\} = \{0\}$.
+\end{definition}
+
+\begin{lemma}[Energy Partition Lemma]
+\label{lem:energy_partition}
+For any SDDM matrix $A$ ($\sigma_j = \sum_l a_{jl} \ge 0$) and Neumann-type local operators \eqref{eq:atilde_neumann},
+\begin{equation}
+\label{eq:l1_statement}
+\sum_{i=1}^M (R_i u)^T \Atilde_i (R_i u) \le k_m \, u^T A u \qquad \forall u \in \R^{N_{\mathrm{dof}}}.
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+Summing \eqref{eq:atilde_quadratic} over $i = 1, \dots, M$, every interior edge $(j,k)$ and boundary node $j$ (with $\sigma_j \ge 0$) belongs to at most $k_m$ subdomains, yielding \eqref{eq:l1_statement}.
+\end{proof}
+
+\begin{remark}[Local Dirichlet Submatrix vs.\ Neumann Operators and General SPSD Splittings]
+\label{rem:aug_candidate}
+The SDDM row-sum condition $\sigma_j \ge 0$ is necessary: general Stieltjes matrices with negative row sums can yield indefinite $\Atilde_i$ and violate \eqref{eq:l1_statement}. Moreover, directly substituting the SPD local Dirichlet principal submatrix $A_i = R_i A R_i^T$ (i.e., omitting the $-\diag(s_i)$ subtraction in \eqref{eq:atilde_neumann}) retains the cut-edge boundary penalty $\sum_{j \in \Omega_i^\delta} (s_i)_j u_j^2$ across subdomain interfaces, violating Lemma~\ref{lem:energy_partition} by up to $\EOneMaxDirichletRatio$ when high-contrast channels cross subdomain boundaries (Table~\ref{tab:l1_ratio}). For non-SDDM systems such as linear elasticity, exact elementwise Neumann assembly $\Atilde_i = \sum_{e \subset \Omega_i^\delta} K^{(e)}$ (or algebraic SPSD splittings \cite{aldaas2023efficient, aldaas2025robust}) preserves Lemma~\ref{lem:energy_partition} identically; we verify this for 2D plane-strain elasticity in Section~\ref{sec:e6}.
+\end{remark}
+
+\begin{theorem}[Tight Spectral Condition Number Bound for BAS]
+\label{thm:spectral_bound}
+Suppose the local operators $\{\Atilde_i\}_{i=1}^M$ satisfy the energy partition bound of Lemma~\ref{lem:energy_partition} (SDDM Neumann operators or elementwise SPSD Neumann assemblies), let $V_0 = \range(R_{0,\mathrm{raw}}^T)$ be the unpruned coarse space, and assume every local coarse basis $W_i = [K_i, W_i^+]$ satisfies $\hat{\tau}_i(W_i) \le \tau_i \le \tau_{\max}$. With $\mu_* := \min\bigl(1,\, (k_m \tau_{\max})^{-1}\bigr)$ and $k_c \ge 1$,
+\begin{equation}
+\label{eq:t1_bounds}
+\lambda_{\min}(M_{\mathrm{BAS}}^{-1} A) \ge \mu_*, \qquad \lambda_{\max}(M_{\mathrm{BAS}}^{-1} A) \le k_c,
+\end{equation}
+and hence, for $k_m \tau_{\max} \ge 1$, $\kappa(M_{\mathrm{BAS}}^{-1} A) \le k_c k_m \tau_{\max}$.
+\end{theorem}
+
+\begin{remark}[Coarse Gram Conditioning and Pruning Threshold]
+\label{rem:pruning_effect}
+Unlike Euclidean coordinate norms, any eigenmode $\phi_l = \mu_l^{-1/2} R_{0,\mathrm{sp}}^T z_l$ of the $A$-normalized Gram matrix $A_{0,\mathrm{scaled}}$ carries unit physical energy $\norm{\phi_l}_A = 1$. When a high-contrast channel of contrast $\gamma$ spans $M_{\mathrm{chan}}$ subdomains, individual localized basis columns have $A$-energy $\mathcal{O}(\gamma)$ while their global sum across the channel has background boundary energy $\mathcal{O}(1)$, so $\mu_{\min}(A_{0,\mathrm{scaled}})/\lambda_{\max}(A_{0,\mathrm{scaled}}) = \mathcal{O}(\gamma^{-1} M_{\mathrm{chan}}^{-2})$. An aggressive cutoff such as $10^{-10}$ can therefore inadvertently drop global channel modes at extreme contrast ($\gamma M_{\mathrm{chan}}^2 \gtrsim 10^{10}$). Setting $\epsilon_{\mathrm{prune}} = 10^{-14}$ removes exact numerical null-directions while preserving cross-subdomain channel modes cleanly throughout $\gamma M_{\mathrm{chan}}^2 \ll 10^{14}$. Note that when $N_{c,\mathrm{raw}} \sim 10^3$ contains substantial column redundancy, $\mu_l^{-1/2}$ amplification in $T_0 = V \Lambda^{-1/2}$ can reduce computed Gram orthogonality $\norm{R_0 A R_0^T - I}_{\max}$ to $\mathcal{O}(10^{-3})$ without degrading PCG convergence; for still higher contrasts or massive redundant coarse bases, pivoted Cholesky or rank-revealing QR on Euclidean-scaled columns is recommended.
+\end{remark}
+
+\begin{remark}[Multi-Threshold Choice $\tau(\kappa_{\mathrm{target}})$]
+\label{rem:multi_threshold}
+Theorem~\ref{thm:spectral_bound} allows inverting the tight BAS bound directly for a target condition number $\kappa_{\mathrm{target}}$: choosing $\tau = \kappa_{\mathrm{target}} / (k_c k_m)$ trades coarse dimension against iteration count, since certification at looser $\tau$ accepts more cached subdomains without repair.
+\end{remark}
+
+\begin{corollary}[Energy-Norm Error Bounds and Gauss--Radau Estimation]
+\label{cor:posteriori}
+In exact-arithmetic PCG applied to $A u = f$ with preconditioner $M_{\mathrm{BAS}}^{-1}$ (residuals $r_k = f - A u_k$, preconditioned residuals $z_k = M_{\mathrm{BAS}}^{-1} r_k$, and step scalars $\alpha_{k-1} = (r_{k-1}^T z_{k-1}) / (p_{k-1}^T A p_{k-1})$ and $\beta_{k-1} = (r_k^T z_k) / (r_{k-1}^T z_{k-1})$ for $k \ge 1$), given any verified lower spectral bound $\mu \in (0, \lambda_{\min}(M_{\mathrm{BAS}}^{-1} A)]$ (such as $\mu_*$ from Theorem~\ref{thm:spectral_bound} or a tightened bound $\bar{\mu}$ from optional Sturm bisection), the Rayleigh quotient bound yields $\norm{u - u_k}_A \le \sqrt{r_k^T z_k / \mu}$. A tighter computable upper bound is obtained via the Meurant--Tich\'y Gauss--Radau quadrature recurrence \cite{strakos2002error, meurant2013estimation} with lower endpoint $\mu$: initializing $\zeta_0^{(\mu)} = 1/\mu$ and updating $\zeta_k^{(\mu)} = (\zeta_{k-1}^{(\mu)} - \alpha_{k-1}) / [\mu(\zeta_{k-1}^{(\mu)} - \alpha_{k-1}) + \beta_{k-1}]$ before evaluating step $k$ gives $\norm{u - u_k}_A \le \sqrt{\zeta_k^{(\mu)} (r_k^T z_k)}$.
+\end{corollary}
+
+% =========================================================================
+% SECTION 4: THE INERTIA CERTIFICATE
+% =========================================================================
+\section{The Bordered Matrix Inertia Certificate}
+\label{sec:certificate}
+
+\begin{theorem}[Bordered Matrix Inertia Certificate with Nullspace]
+\label{thm:inertia_cert}
+For subdomain $i$, let $K_i \in \R^{n_i \times n_{0,i}}$ have full column rank spanning $\ker \Atilde_i$, and let $W_i^+ \in \R^{n_i \times r_i^+}$ satisfy $W_i^+ \subset U_i$ and $W_i^{+T} \Atilde_i W_i^+ = I_{r_i^+}$. Set $r' := n_{0,i} + r_i^+$, $H_i(\tau) := \tau \Atilde_i - B_i$, $C_i := [B_i K_i,\; \Atilde_i W_i^+] \in \R^{n_i \times r'}$, and
+\begin{equation}
+\label{eq:bordered_K}
+\Kbord_i(\tau) := \begin{bmatrix} H_i(\tau) & C_i \\ C_i^T & 0 \end{bmatrix} \in \R^{(n_i + r') \times (n_i + r')}.
+\end{equation}
+Then $C_i$ has full column rank $r'$ (Lemma~\ref{lem:full_col_rank}, Appendix~\ref{app:proof_t2}), and for any basis $Z$ of $\nullsp(C_i^T)$,
+\begin{equation}
+\label{eq:gould_inertia_identity}
+n_-\bigl(\Kbord_i(\tau)\bigr) = r' + n_-\bigl(Z^T H_i(\tau) Z\bigr).
+\end{equation}
+Hence $\hat{\tau}_i(W_i) \le \tau$ if and only if $n_-(\Kbord_i(\tau)) = r'$; otherwise, $n_e := n_-(\Kbord_i(\tau)) - r' > 0$ equals the maximum dimension of a subspace of $U_i \cap \nullsp(W_i^{+T} \Atilde_i)$ on which the Rayleigh quotient $(v^T B_i v)/(v^T \Atilde_i v)$ strictly exceeds $\tau$ (equivalently, the exact number of generalized eigenvalues of $(Z^T B_i Z, Z^T \Atilde_i Z)$ strictly exceeding $\tau$).
+\end{theorem}
+
+\begin{corollary}[Rank Oracle]
+\label{cor:rank_oracle}
+Setting $W_i^+$ empty ($r_i^+ = 0$, $C_i = B_i K_i$, $r' = n_{0,i}$) in Theorem~\ref{thm:inertia_cert} yields $r_i^* := n_-(\Kbord_i^{(0)}(\tau)) - n_{0,i}$, the exact number of generalized eigenvalues of $B_i v = \lambda \Atilde_i v$ on $U_i$ with $\lambda > \tau$.
+\end{corollary}
+
+\begin{theorem}[Haynsworth Sparse Inertia Decomposition]
+\label{thm:haynsworth}
+Whenever $H_i(\tau)$ is nonsingular, Haynsworth's inertia additivity formula \cite{haynsworth1968determination} gives
+\begin{equation}
+\label{eq:haynsworth}
+\In\bigl(\Kbord_i(\tau)\bigr) = \In\bigl(H_i(\tau)\bigr) + \In\bigl(-C_i^T H_i(\tau)^{-1} C_i\bigr).
+\end{equation}
+\end{theorem}
+
+\subsection{Complexity Discussion and Sparse PARDISO Haynsworth Implementation}
+\label{sec:complexity}
+Dense Bunch--Kaufman $LDL^T$ \cite{bunch1977some} (\texttt{dsytrf}+\texttt{dsycon}) scales as $\frac{1}{3}(n_i + r')^3$ flops vs.\ $\approx 9 n_i^3$ for dense \texttt{eigh}, delivering a $\EFiveSpeedupMin\times$--$\EFiveSpeedupMax\times$ speedup on small subdomains ($n_i \le 400$). For larger 2D and 3D subdomains ($n_i > 400$), our certificate automatically dispatches to a sparse symmetric indefinite Haynsworth engine powered by Intel MKL PARDISO \cite{schenk2004solving, schenk2006fast} (\texttt{mtype=-2}, $1 \times 1$ and $2 \times 2$ Bunch--Kaufman pivoting with METIS fill-reducing ordering and power-of-2 symmetric diagonal equilibration $D_H := \diag(2^{\operatorname{round}(-\frac{1}{2}\log_2 d_{H,j})})$, where $d_{H,j} := \max(\max_l \abs{(H_i)_{jl}}, 10^{-15})$):
+\begin{enumerate}
+    \item Factor the sparse equilibrated matrix $H_s = D_H H_i(\tau) D_H$ once (\texttt{phase=12}) to read exact negative inertia $n_-(H_s) = \texttt{iparm[22]}$ and perturbed-pivot count $\texttt{iparm[13]}$ (using 0-based C/Python indexing of PARDISO's \texttt{iparm} array) in $\mathcal{O}(n_i^{1.5})$ (2D) or $\mathcal{O}(n_i^2)$ (3D) work without forming any dense $n_i \times n_i$ matrix. Run a 2-step Hager--Higham 1-norm inverse estimator \cite{hager1984condition, higham1988fortran} via cheap triangular solves (\texttt{phase=33}) to estimate $\mathrm{rcond}_1(H_s)$.
+    \item If $\texttt{iparm[13]} = 0$, scale the constraint block $C_s = D_H C_i D_C$ with power-of-2 column equilibration $D_C := \diag(2^{\operatorname{round}(-\log_2 \max(\max_j \abs{(D_H C_i)_{jp}}, 10^{-15}))})$ (so $\max_j \abs{(C_s)_{jp}} \approx 1$), compute $X = H_s^{-1} C_s$ via a single multi-RHS solve (\texttt{phase=33}, $r'$ columns), form the small $r' \times r'$ symmetric Schur complement $S_i = -C_s^T X$ (power-of-2 equilibrated as $S_{\mathrm{eq}} = D_S S_i D_S$), count $n_-(S_i)$ via dense \texttt{dsytrf}+\texttt{dsycon}, and return $n_-(\Kbord_i(\tau)) = n_-(H_s) + n_-(S_i)$ by Theorem~\ref{thm:haynsworth}.
+    \item If $H_s$ is nearly singular ($\texttt{iparm[13]} > 0$), fall back seamlessly to direct sparse PARDISO factorization of the full bordered sparse matrix $\Kbord_s$ (with Hager--Higham 1-norm $\mathrm{rcond}_1(\Kbord_s)$ monitoring \cite{hager1984condition, higham1988fortran}), avoiding dense blowup even when $\tau$ coincides with an eigenvalue of $H_i$.
+\end{enumerate}
+Experiment E5 (Table~\ref{tab:e5_scaling}) shows that at equal rank $r_i^+ = k = 6$ with full matrix/constraint assembly timed, this single-factorization sparse Haynsworth engine outperforms PARDISO-backed sparse shift-invert ARPACK by $\EFiveTwoDSpeedupSi\times$ at $n_i = \EFiveTwoDMaxNi$ (2D) and $\EFiveThreeDSpeedupSi\times$ at $n_i = \EFiveThreeDMaxNi$ (3D), and outperforms PARDISO-backed synthetic $5\%$ $A$-norm warm-start LOBPCG by $\EFiveTwoDSpeedupLob\times$ (2D) and $\EFiveThreeDSpeedupLob\times$ (3D) (rising to $\EFivePhysSpeedupLob\times$ in 2D under a real $5\%$ lognormal coefficient perturbation); on floating $n_0=1$ Neumann subdomains it achieves $\EFiveFloatTwoDSpeedupSi\times$ (2D) and $\EFiveFloatThreeDSpeedupSi\times$ (3D) over ARPACK, $\EFiveFloatThreeDSpeedupLob\times$ over synthetic warm-start LOBPCG in 3D, and near-parity ($\EFiveFloatTwoDSpeedupLob\times$) in 2D.
+
+% =========================================================================
+% SECTION 5: FLOATING-POINT INERTIA STABILITY (THEOREM 5.1 & PROPOSITION 5.2)
+% =========================================================================
+\section{Floating-Point Inertia Stability}
+\label{sec:fp}
+
+To prevent extreme contrast ($\gamma \ge 10^6$) and the zero border diagonal of $\Kbord_i(\tau)$ from corrupting pivot signs without introducing scaling roundoff, we apply exact power-of-2 symmetric $\ell_\infty$ row/column equilibration:
+\begin{equation}
+\label{eq:equilibration}
+\begin{aligned}
+d_j &:= \max\Bigl(\max_{1 \le l \le m_K} \abs{(\Kbord_i)_{jl}},\; 10^{-15}\Bigr),
+\qquad
+s_j := 2^{\operatorname{round}(-\frac{1}{2}\log_2 d_j)}, \\
+S_{\mathrm{eq}} &:= \diag(s_j),
+\qquad
+\Kbord_s := S_{\mathrm{eq}} \Kbord_i(\tau) S_{\mathrm{eq}},
+\end{aligned}
+\end{equation}
+where $m_K := n_i + r'$. Congruence $S_{\mathrm{eq}} \Kbord_i(\tau) S_{\mathrm{eq}}$ preserves exact inertia, and scaling by powers of 2 shifts IEEE 754 exponents only with zero mantissa rounding error.
+
+\begin{theorem}[Weyl Floating-Point Inertia Stability Including Assembly Cancellation]
+\label{thm:weyl_fp}
+Let $\Kbord_s^{\mathrm{ex}} = S_{\mathrm{eq}} \Kbord_i(\tau) S_{\mathrm{eq}} \in \R^{m_K \times m_K}$ be the exact equilibrated bordered matrix, let $\widehat{\Kbord}_s = \Kbord_s^{\mathrm{ex}} + \Delta \Kbord_{\mathrm{form}}$ be its symmetric IEEE 754 assembled counterpart (unit roundoff $u = 2^{-53}$, with symmetric $\Delta \Kbord_{\mathrm{form}}$), and let $P(\widehat{\Kbord}_s + \Delta \Kbord_{\mathrm{fac}})P^T = \widehat{L} \widehat{D} \widehat{L}^T$ be its computed symmetric indefinite factorization (with symmetric $\Delta \Kbord_{\mathrm{fac}}$). Writing the symmetric total perturbation $\Delta \Kbord_{\mathrm{tot}} := \Delta \Kbord_{\mathrm{form}} + \Delta \Kbord_{\mathrm{fac}}$, if
+\begin{equation}
+\label{eq:weyl_exact}
+\sigma_{\min}\bigl(\Kbord_s^{\mathrm{ex}}\bigr) > \norm{\Delta \Kbord_{\mathrm{tot}}}_2,
+\end{equation}
+then no eigenvalue of $\Kbord_s^{\mathrm{ex}} + t \Delta \Kbord_{\mathrm{tot}}$ ($t \in [0,1]$) crosses zero, and the computed inertia equals the exact inertia: $\In(\widehat{D}) = \In(\Kbord_s^{\mathrm{ex}}) = \In(\Kbord_i(\tau))$.
+\end{theorem}
+
+\begin{proof}
+By Weyl's eigenvalue perturbation theorem, for every $t \in [0, 1]$ and $j = 1, \dots, m_K$,
+\[
+\abs{\lambda_j(\Kbord_s^{\mathrm{ex}} + t\Delta \Kbord_{\mathrm{tot}}) - \lambda_j(\Kbord_s^{\mathrm{ex}})} \le t \norm{\Delta \Kbord_{\mathrm{tot}}}_2 < \sigma_{\min}(\Kbord_s^{\mathrm{ex}}) = \min_l \abs{\lambda_l(\Kbord_s^{\mathrm{ex}})}.
+\]
+Hence $\lambda_j(\Kbord_s^{\mathrm{ex}} + \Delta \Kbord_{\mathrm{tot}})$ and $\lambda_j(\Kbord_s^{\mathrm{ex}})$ share identical strict signs, so $\In(\widehat{D}) = \In(\Kbord_s^{\mathrm{ex}} + \Delta \Kbord_{\mathrm{tot}}) = \In(\Kbord_s^{\mathrm{ex}}) = \In(\Kbord_i(\tau))$.
+\end{proof}
+
+\textbf{Computable Stability Diagnostic and Assembly Cancellation.}
+For Bunch--Kaufman with rook pivoting (which bounds $\norm{\widehat{L}}$ uniformly \cite{ashcraft1998accurate}), \cite[Thm.~11.3 and Sec.~11.1.3]{higham2002accuracy} gives $\norm{\Delta \Kbord_{\mathrm{fac}}}_2 \le c\, m_K\, \rho\, u\, \norm{\widehat{\Kbord}_s}_2$. In addition, forming $H_i(\tau) = \tau \Atilde_i - B_i$ in IEEE 754 arithmetic incurs entrywise error at most $(2u + u^2)\tau\abs{a} + u\abs{b}$ on each entry $(a, b) = ((\Atilde_i)_{jl}, (B_i)_{jl})$ (plus $\mathcal{O}(u)$ scaling/shift rounding from $\Atilde_i = A_i - \diag(s_i)$ and $B_i = D_i A_i D_i$), approximated at first order by $2u\bigl(\tau\abs{(\Atilde_i)_{jl}} + \abs{(B_i)_{jl}}\bigr)$. Assembling the border block $C_i = [B_i K_i,\; \Atilde_i W_i^+]$ on high-contrast modes incurs matrix-vector cancellation bounded entrywise by $\abs{\Delta C_i} \le d_{\max} u\, \Delta_{\mathrm{mag}}(C_i)$, with $\Delta_{\mathrm{mag}}(C_i) := [\abs{B_i}\abs{K_i},\; \abs{\Atilde_i}\abs{W_i^+}]$ and $d_{\max}$ the maximum row nonzero count of $\Atilde_i, B_i$. Writing $S_H := \diag(s_1, \dots, s_{n_i})$ and $S_C := \diag(s_{n_i+1}, \dots, s_{m_K})$, the equilibrated assembly error satisfies $\norm{\Delta \Kbord_{\mathrm{form}}}_2 \le \norm{\Delta \Kbord_{\mathrm{form}}}_1 \le u (\beta_{H,\mathrm{form}} + \beta_{C,\mathrm{form}})$, where
+\begin{equation}
+\label{eq:beta_form_def}
+\begin{aligned}
+\beta_{H,\mathrm{form}} &:= \max_{1 \le j \le n_i} \sum_{l=1}^{n_i} 2 s_j s_l \bigl(\tau \abs{(\Atilde_i)_{jl}} + \abs{(B_i)_{jl}}\bigr), \\
+\beta_{C,\mathrm{form}} &:= d_{\max} \max\!\Bigl(\norm{S_H \Delta_{\mathrm{mag}}(C_i) S_C}_1,\; \norm{S_C \Delta_{\mathrm{mag}}(C_i)^T S_H}_1\Bigr).
+\end{aligned}
+\end{equation}
+By symmetry of $\widehat{\Kbord}_s$, $\norm{\widehat{\Kbord}_s}_2 \le \norm{\widehat{\Kbord}_s}_1$ and $\sigma_{\min}(\widehat{\Kbord}_s) = \norm{\widehat{\Kbord}_s^{-1}}_2^{-1} \ge \norm{\widehat{\Kbord}_s^{-1}}_1^{-1} = \norm{\widehat{\Kbord}_s}_1 \mathrm{rcond}_1(\widehat{\Kbord}_s)$ (no $\sqrt{m_K}$ loss). From the same \texttt{dsytrf}+\texttt{dsycon} factorization at $\mathcal{O}(m_K^2)$ extra cost, we compute the \emph{Weyl stability ratio}:
+\begin{equation}
+\label{eq:weyl_ratio}
+\begin{aligned}
+\rho_{\mathrm{obs}} &:= \frac{\max_{j,k} \abs{\widehat{D}_{jk}}}{\max_{j,k} \abs{(\widehat{\Kbord}_s)_{jk}}}, \\
+\eta_{\mathrm{Weyl}, i} &:= \frac{\bigl(c\, m_K\, \rho_{\mathrm{obs}} + (\beta_{H,\mathrm{form}} + \beta_{C,\mathrm{form}}) / \norm{\widehat{\Kbord}_s}_1\bigr)\, u}{\mathrm{rcond}_1(\widehat{\Kbord}_s)} \quad (c = 4).
+\end{aligned}
+\end{equation}
+For the two-stage sparse Haynsworth backend ($n_i > 400$), solving $H_s X = C_s$ and forming $S_{\mathrm{eq}} = D_S(-C_s^T X)D_S$ amplifies $H_s$ errors into $S_{\mathrm{eq}}$ by the product factor $[\mathrm{rcond}_1(H_s)\mathrm{rcond}_1(S_{\mathrm{eq}})]^{-1}$ times the entrywise Schur cancellation ratio
+\[
+\alpha_{\mathrm{Schur}} := \max\!\left(1,\; \frac{\norm{\abs{D_S C_s^T}\abs{X D_S}}_\infty}{\norm{S_{\mathrm{eq}}}_1}\right),
+\]
+while the $(1,2)$ and $(2,2)$ blocks of $\Kbord_s^{-1}$ satisfy the strict submatrix spectral-norm lower bound
+\[
+\norm{\Kbord_s^{-1}}_2 \ge \beta_{\Kbord,\mathrm{inv}} := \max\!\bigl(\norm{S_i^{-1}}_2,\; \norm{X S_i^{-1}}_2\bigr) = \max\!\bigl(\norm{S_i^{-1}}_2,\; \norm{G_X^{1/2} S_i^{-1}}_2\bigr),
+\]
+where $G_X := X^T X \in \R^{r'\times r'}$ and $S_i^{-1} = D_S S_{\mathrm{eq}}^{-1} D_S$ is evaluated strictly via the equilibrated Schur complement $S_{\mathrm{eq}}$. We therefore evaluate a composite sparse Haynsworth diagnostic
+\begin{equation}
+\label{eq:weyl_ratio_sp}
+\eta_{\mathrm{Weyl}, i}^{\mathrm{sp}} := \max\bigl(\eta_H,\; \eta_{\Kbord,\mathrm{blk}},\; \eta_{S,\mathrm{fac}} + \eta_{S,\mathrm{prop}} + \eta_{S,C}\bigr),
+\end{equation}
+using practical sparse scaling factors $c\sqrt{n_i}$ and $c\sqrt{m_K}$ (instead of the dense linear factor $c m_K$) and combining: (i) $H_s$ conditioning and $\mathcal{O}(\operatorname{nnz})$ sparse assembly error $\beta_{H,\mathrm{form}}$; (ii) the saddle-block inverse bound $\mathrm{rcond}_{\Kbord,\mathrm{sp}} := \min\bigl(\mathrm{rcond}_1(H_s),\; (\norm{\Kbord_s}_1 \beta_{\Kbord,\mathrm{inv}})^{-1}\bigr)$ with $\beta_{H,\mathrm{form}} + \beta_{C,\mathrm{form}}$; and (iii) the Schur-complement factorization, product propagation scaling as $\alpha_{\mathrm{Schur}} [\mathrm{rcond}_1(H_s)$ $\mathrm{rcond}_1(S_{\mathrm{eq}})]^{-1}$, and symmetric $C_i$-to-$S_{\mathrm{eq}}$ assembly term
+\[
+\eta_{S,C} := \frac{u \norm{M_{SC} + M_{SC}^T}_1}{\norm{S_{\mathrm{eq}}}_1 \mathrm{rcond}_1(S_{\mathrm{eq}})},
+\qquad
+M_{SC} := d_{\max} \abs{D_S \Delta_{\mathrm{mag}}(C_s)^T} \abs{X D_S}.
+\]
+The gate rejects unconditionally if the PARDISO perturbed-pivot counter is positive, i.e., $\texttt{iparm[13]} > 0$, or if either $\mathrm{rcond}_1(H_s)$ or $\mathrm{rcond}_1(S_{\mathrm{eq}})$ is at most $\mathrm{rcond}_{\mathrm{tol}}$ (default $\mathrm{rcond}_{\mathrm{tol}} := 10^{-12}$). We carefully distinguish $\eta_{\mathrm{Weyl}, i} < 1$ and $\eta_{\mathrm{Weyl}, i}^{\mathrm{sp}} < 1$ as sharp practical heuristic diagnostics rather than worst-case formal proofs for partial pivoting or two-stage sparse solves (at extreme contrast $\gamma \sim u^{-1}$ or $\gamma \ge 10^{11}$ with $\delta_\tau = 10^{-6}$, double-precision assembly cancellation $\mathcal{O}(\gamma u)$ can approach the eigenvalue gap before factorization, in which case Rump's verified SPD test \cite{rump2006verification} or higher precision is required). Throughout the manuscript, we call silently accepting a deficient subdomain ($\hat{\tau}_i > \tau$) a \emph{false negative (FN)} and conservatively rejecting a valid subdomain ($\hat{\tau}_i \le \tau$) an \emph{over-rejection (OR)}.
+
+\begin{proposition}[Conservative Guard Margin and Fail-Safe Policy]
+\label{prop:guard_margin}
+Let $\tau > 1$ be the target GenEO threshold for Theorem~\ref{thm:spectral_bound}, choose a relative guard margin $\varepsilon_{\mathrm{guard}} \in (0, 1)$ such that $\tau_{\mathrm{cert}} := \tau(1 - \varepsilon_{\mathrm{guard}}) > 1$, and test $\Kbord_i(\tau_{\mathrm{cert}})$ while enforcing a fail-safe rejection policy: whenever either (a) $n_-(\Kbord_i(\tau_{\mathrm{cert}})) > r'$ or (b) the stability gate fails ($\eta_{\mathrm{Weyl}, i} \ge 1$, $\mathrm{rcond} \le \mathrm{rcond}_{\mathrm{tol}} = 10^{-12}$, or PARDISO reports $\texttt{iparm[13]} > 0$), subdomain $i$ is unconditionally routed to targeted repair. Under exact inertia evaluation---or in IEEE 754 arithmetic whenever the assembled and factored matrix $\Kbord_s^{\mathrm{ex}}(\tau_{\mathrm{cert}})$ satisfies \eqref{eq:weyl_exact}---every accepted subdomain $i$ strictly satisfies
+\begin{equation}
+\label{eq:prop_guard}
+\hat{\tau}_i(W_i) \le \tau_{\mathrm{cert}} < \tau,
+\end{equation}
+providing a relative safety buffer $\varepsilon_{\mathrm{guard}}$ against near-threshold eigenvalues clustered inside $(\tau_{\mathrm{cert}}, \tau]$, at the cost of at most conservative over-repair on borderline subdomains.
+\end{proposition}
+
+\begin{proof}
+When \eqref{eq:weyl_exact} holds for $\Kbord_s^{\mathrm{ex}}(\tau_{\mathrm{cert}})$ (or, for the two-stage sparse Haynsworth backend of Theorem~\ref{thm:haynsworth}, when both factored blocks preserve exact inertia: $\In(\widehat{H}_s) = \In(H_s)$ and $\In(\widehat{S}_{\mathrm{eq}}) = \In(S_{\mathrm{eq}})$) and subdomain $i$ is accepted (so neither (a) nor (b) triggered), Theorem~\ref{thm:weyl_fp} (or Theorem~\ref{thm:haynsworth}) ensures the computed inertia equals the exact inertia $n_-(\Kbord_i(\tau_{\mathrm{cert}})) = r'$. By Theorem~\ref{thm:inertia_cert}, this implies $\hat{\tau}_i(W_i) \le \tau_{\mathrm{cert}} = \tau(1 - \varepsilon_{\mathrm{guard}}) < \tau$. In particular, under exact inertia evaluation, any candidate with an uncaptured mode satisfying $\lambda > \tau_{\mathrm{cert}}$ (including borderline modes in $(\tau_{\mathrm{cert}}, \tau]$) has exact negative inertia $n_-(\Kbord_i(\tau_{\mathrm{cert}})) \ge r' + 1$ and is therefore rejected by (a).
+\end{proof}
+
+% =========================================================================
+% SECTION 6: BORDERED BLOCK POWER, GENERAL RANK-r THEOREM 6.1, AND ALGORITHM 1
+% =========================================================================
+\section{Exact Bordered Block Power, Contrast-Independent Angle Bound, and Repair}
+\label{sec:repair}
+
+\subsection{Exact Bordered Preconditioned Block Power and Mode-Weighted Angle Bound}
+For any candidate basis $\What \subset U_i$ of rank $r$ ($1 \le r < n_i - n_{0,i}$), let $\Wstar = [v_1, \dots, v_r] \subset U_i$ span the exact top $r$ $\Atilde_i$-orthonormal eigenvectors of $B_i v = \lambda \Atilde_i v$ on $U_i$ ($\lambda_1 \ge \dots \ge \lambda_r > \lambda_{r+1} \ge \dots > 0$). Denote the largest $\Atilde_i$-principal angle by $\theta_{\max} := \angle_{\Atilde_i}(\range(\What), \range(\Wstar))$ \cite{knyazev2002principal}.
+
+Applying a regularized shift $(\Atilde_i + \sigma I)^{-1} B_i \What$ distorts small eigenvalues when $\gamma \ge 10^6$. Instead, we define the exact constrained inverse operator $T_i := (\Atilde_i|_{U_i})^{-1}(B_i|_{U_i}) : U_i \to U_i$ by factoring the sparse bordered saddle-point matrix ONCE and performing $s \ge 1$ steps of \emph{exact bordered preconditioned block power iteration} on $U_i$:
+\begin{equation}
+\label{eq:bordered_power}
+\begin{bmatrix} \Atilde_i & B_i K_i \\ K_i^T B_i & 0 \end{bmatrix}
+\begin{bmatrix} Y^{(k)} \\ \Lambda^{(k)} \end{bmatrix}
+=
+\begin{bmatrix} B_i \What^{(k-1)} \\ 0 \end{bmatrix},
+\qquad k = 1, \dots, s.
+\end{equation}
+For any $\What^{(k-1)} \subset U_i$, the saddle-point system \eqref{eq:bordered_power} has unique solution $Y^{(k)} = T_i \What^{(k-1)} \in U_i$ with $\Lambda^{(k)} = 0$ (and automatically enforces $K_i^T B_i Y^{(k)} = 0$ in floating point, preventing kernel drift), with zero regularization bias. Note that $T_i$ differs from the Euclidean Moore--Penrose pseudoinverse action $\Atilde_i^+ B_i$ because $U_i = (\ker \Atilde_i)^{\perp_{B_i}} \ne (\ker \Atilde_i)^{\perp_2}$ for heterogeneous coefficients. In Algorithm~\ref{alg:cradapt}, \eqref{eq:bordered_power} is followed by $\Atilde_i$-orthonormalization and Rayleigh--Ritz projection on $\range(Y^{(s)})$ (optionally pruning stale Ritz modes below $0.85\tau_{\mathrm{cert}}$ to prevent multi-query rank drift).
+
+\begin{theorem}[General Rank-$r$, Contrast-Independent $s$-Step Angle Bound]
+\label{thm:predictor_angle}
+Let $1 \le r < n_i - n_{0,i}$, let $\What^{(0)} \subset U_i$ have rank $r$ with largest $\Atilde_i$-principal angle $\theta_{\max} < \pi/2$ to $\Wstar$, and let $\range(\What^{(s)}) = \range(T_i^s \What^{(0)})$ be obtained via $s \ge 0$ exact bordered power steps \eqref{eq:bordered_power} (prior to optional Ritz pruning).
+\begin{enumerate}
+    \item For $s = 0$,
+    \begin{equation}
+    \label{eq:t5_s0}
+    \hat{\tau}_i\bigl(\What^{(0)}\bigr) \le \lambda_{r+1} + (\lambda_1 - \lambda_{r+1}) \sin^2 \theta_{\max}.
+    \end{equation}
+    \item For any $s \ge 1$ and \emph{any} rank-$r$ subspace $\What^{(0)} \subset U_i$, define the mode-weighted contraction factor
+    \begin{equation}
+    \label{eq:phi_s_def}
+    \Phi_s := \max_{1 \le j \le r} \left[ (\lambda_j - \lambda_{r+1}) \left(\frac{\lambda_{r+1}}{\lambda_j}\right)^{2s} \right].
+    \end{equation}
+    Then
+    \begin{equation}
+    \label{eq:t5_s_step}
+    \hat{\tau}_i\bigl(\What^{(s)}\bigr) \le \lambda_{r+1} + \Phi_s \tan^2 \theta_{\max} \le \lambda_{r+1} + \lambda_{r+1} \frac{(2s-1)^{2s-1}}{(2s)^{2s}} \tan^2 \theta_{\max}.
+    \end{equation}
+\end{enumerate}
+In particular, whenever $\lambda_{r+1} < \tau$ (i.e., $r \ge r_i^*$), while $s = 0$ suffers a contrast-dependent critical angle $\sin^2 \theta_{\mathrm{crit}}^{(0)} = (\tau - \lambda_{r+1})/(\lambda_1 - \lambda_{r+1}) = \mathcal{O}(\gamma^{-1})$, a single step $s = 1$ yields the \emph{universal, contrast-independent} guarantee $\Phi_1 \le \lambda_{r+1}/4$ and
+\begin{equation}
+\label{eq:theta_crit_s1}
+\tan \theta_{\mathrm{crit}}^{(1)} \ge \sqrt{\frac{\tau - \lambda_{r+1}}{\Phi_1}} \ge 2 \sqrt{\frac{\tau - \lambda_{r+1}}{\lambda_{r+1}}},
+\end{equation}
+independently of $\lambda_1$ and of the contrast $\gamma$.
+\end{theorem}
+
+The proof is given in Appendix~\ref{app:proof_t5}. Crucially, \eqref{eq:phi_s_def} explains why both ends of the target spectrum are simultaneously benign after $s = 1$ step: extreme high-contrast modes ($\lambda_j \gg \tau$) have their leakage suppressed by $(\lambda_{r+1}/\lambda_j)^2 \sim \gamma^{-2}$ (so $(\lambda_j - \lambda_{r+1})(\lambda_{r+1}/\lambda_j)^2 \approx \lambda_{r+1}^2 / \lambda_j \to 0$), while near-threshold modes ($\lambda_j \approx \lambda_{r+1}$) have only modest angle contraction $\lambda_{r+1}/\lambda_j \lesssim 1$ but already carry tiny spectral excess $\lambda_j - \lambda_{r+1}$. The worst possible intermediate mode occurs at $\lambda_j = 2\lambda_{r+1}$, where the mode-weighted factor attains its global maximum $\lambda_{r+1}/4$.
+
+\subsection{Algorithm 1: Shared Sparse Bordered Pre-Smoothing, Certification, and Deflated Krylov Repair}
+Algorithm~\ref{alg:cradapt} (illustrated in Figure~\ref{fig:architecture}) unifies pre-smoothing and targeted repair around a \emph{single} sparse bordered factorization of \eqref{eq:bordered_power} (using MKL PARDISO \texttt{mtype=2} on $n_{0,i} = 0$ subdomains and \texttt{mtype=-2} on floating $n_{0,i} > 0$ subdomains for $n_i > 400$, or sparse LU for smaller subdomains). Initial candidate columns are mapped into $U_i$ via the exact $B_i$-orthogonal projection $W_i^+ \leftarrow W_i^+ - K_i (K_i^T B_i K_i)^{-1} (K_i^T B_i W_i^+)$, preserving $\operatorname{span}(K_i, W_i^+)$ without introducing high-contrast $B_i K_i$ boundary spikes. If certification detects $n_e > 0$ missing modes, we run a deflated sparse block-Krylov iteration on the $\Atilde_i$-self-adjoint operator $P_W T_i P_W$ (where $P_W := I - W_i^+ W_i^{+T} \Atilde_i$) reusing the factored sparse saddle-point solve (lazily factored if $s = 0$ or $W_i^+$ was empty), avoiding dense full QR and $Z^T B_i Z$ triple products (falling back to dense \texttt{dsygvx} only for very small $n_i \le 64$ or large deficit ratios). After combining $[W_i^+, V_{\mathrm{add}}]$, a lightweight Rayleigh--Ritz projection prunes redundant directions below $0.85\tau_{\mathrm{cert}}$ before mandatory re-certification.
+
+\begin{algorithm}[htbp]
+\caption{CR-Adapt: Shared Sparse Bordered Pre-Smoothing, Inertia Certification, and Deflated Krylov Repair}
+\label{alg:cradapt}
+\begin{algorithmic}[1]
+\REQUIRE Matrix $A$, partition $\{\Omega_i^\delta\}_{i=1}^M$, threshold $\tau > 1$, guard margin $\varepsilon_{\mathrm{guard}} \in [0, 1)$ with $\tau_{\mathrm{cert}} := \tau(1 - \varepsilon_{\mathrm{guard}}) > 1$, pre-smoothing steps $s \in \{0,1\}$, budget $t_{\max}$, candidate source $\mathcal{S}$, tolerance $\varepsilon_{\mathrm{tol}}$.
+\STATE Precompute $D_i$, $A_i$, $\Atilde_i$, $B_i = D_i A_i D_i$, and exact kernel $K_i$ (graph components for scalar SDDM; analytic rigid-body modes for elasticity).
+\FOR{each subdomain $i = 1, \dots, M$ (in parallel)}
+    \STATE Acquire candidate $W_i^+ \leftarrow \mathcal{S}(i)$; apply $B_i$-orthogonal projection $W_i^+ \leftarrow W_i^+ - K_i (K_i^T B_i K_i)^{-1}(K_i^T B_i W_i^+)$ onto $U_i$ and $\Atilde_i$-orthonormalize.
+    \IF{$s > 0$ and $W_i^+$ nonempty}
+        \STATE Factor sparse bordered system \eqref{eq:bordered_power} once; apply $s$ steps of $T_i$ + Rayleigh--Ritz (pruning Ritz values $< 0.85\tau_{\mathrm{cert}}$).
+    \ENDIF
+    \FOR{$t = 0, \dots, t_{\max}$}
+        \STATE Factor equilibrated $\Kbord_s(\tau_{\mathrm{cert}})$ via dense \texttt{dsytrf}+\texttt{dsycon} ($n_i \le 400$) or sparse MKL PARDISO Haynsworth \eqref{eq:haynsworth} ($n_i > 400$); obtain $n_-$ and stability gate ($\eta_{\mathrm{Weyl}, i} < 1$, $\mathrm{rcond} > \mathrm{rcond}_{\mathrm{tol}} = 10^{-12}$, zero perturbed pivots).
+        \IF{$n_- = n_{0,i} + r_i^+$ and stability gate passes}
+            \STATE \textbf{break} \COMMENT{Certified (Proposition~\ref{prop:guard_margin})}
+        \ENDIF
+        \STATE $n_e \leftarrow \max(0, n_- - (n_{0,i} + r_i^+))$ \COMMENT{Exact deficit count}
+        \IF{$n_e = 0$ or $t = t_{\max}$}
+            \STATE \textbf{break} \COMMENT{Stability-gate rejection or budget reached $\to$ exact fallback}
+        \ENDIF
+        \STATE Extract top $n_e$ modes $V_{\mathrm{add}}$ on $U_i \cap \nullsp(W_i^{+T}\Atilde_i)$ via deflated sparse block-Krylov using \eqref{eq:bordered_power} (factored lazily if not yet factored; or dense \texttt{dsygvx} if $n_i \le 64$).
+        \STATE $W_i^+ \leftarrow \text{$\Atilde_i$-orthonormalize + Ritz prune ($<0.85\tau_{\mathrm{cert}}$)}([W_i^+, V_{\mathrm{add}}])$
+    \ENDFOR
+    \IF{not certified}
+        \STATE $r_i^* \leftarrow n_-(\Kbord_i^{(0)}(\tau_{\mathrm{cert}})) - n_{0,i}$; compute exact top $r_i^*$ GenEO modes and re-certify at $\tau_{\mathrm{cert}}$ with Weyl check (if the stability gate still fails due to extreme float64 ill-conditioning, flag subdomain $i$ as unverified for Rump SPD / extended-precision check).
+    \ENDIF
+    \STATE Set $W_i \leftarrow [K_i, W_i^+]$.
+\ENDFOR
+\STATE Assemble sparse $R_{0,\mathrm{raw}}^T$; $A$-orthonormalize ($\epsilon_{\mathrm{prune}} = 10^{-14}$) into factored $R_0^T = R_{0,\mathrm{sp}}^T T_0$ ($A_0 = I_{N_c}$).
+\STATE Solve $A u = f$ via PCG with $M_{\mathrm{BAS}}^{-1}$ \eqref{eq:bas_def}; stop on $\norm{r_k}_2/\norm{f}_2 \le \varepsilon_{\mathrm{tol}}$ or Gauss--Radau relative energy bound.
+\end{algorithmic}
+\end{algorithm}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth]{output/paper_figures/fig1_workflow.pdf}
+    \caption{Workflow of Algorithm~\ref{alg:cradapt} incorporating $B_i$-orthogonal projection, shared sparse bordered pre-smoothing (BP1), Weyl-checked inertia certification, deflated sparse block-Krylov repair, and factored Balanced Additive Schwarz PCG.}
+    \label{fig:architecture}
+\end{figure}
+
+% =========================================================================
+% SECTION 7: NUMERICAL EXPERIMENTS
+% =========================================================================
+\section{Numerical Experiments}
+\label{sec:experiments}
+
+All experiments are executed in Python \MetaPythonVer{} (NumPy \MetaNumpyVer, SciPy \MetaScipyVer, PyAMG \MetaPyamgVer{} \cite{bell2022pyamg}, Intel MKL \MetaMklVer) with pre-warmed solvers and single-threaded BLAS/MKL (all thread-count variables set to~$1$; see Appendix~\ref{app:reproducibility}) to eliminate multithreaded spinlock artifacts on small subdomain matrices. Every table, figure, and inline numerical value in this section is generated automatically from the exact same JSON log (\texttt{output/experiments\_data.json}) via \texttt{metrics\_macros.tex}, guaranteeing zero text--table--figure drift. Unless noted otherwise, $\tau = 1.30$ and PCG stops at relative Euclidean residual $\norm{r_k}_2 / \norm{f}_2 \le 10^{-8}$ in E2 ($10^{-7}$ in E3--E4 at $n_g = 48, \gamma = 10^6$, safely above the $\sim 10^{-8}$ float64 Euclidean residual floor while applying the identical criterion to certified and uncertified solvers; max 300 iterations). On extreme-condition-number and 3D problems (E4 at $n_g=128$, E6, and E10), two-level Schwarz solvers use the verified Gauss--Radau relative energy-norm bound (Corollary~\ref{cor:posteriori}), while PyAMG runs its native CG stopping without any per-iteration callback SpMV overhead (and in E6 elasticity we also report exact relative $A$-norm error $\|u^* - u_k\|_A / \|u^*\|_A$ for every solver).
+
+\subsection{\texorpdfstring{E1: Energy Partition, Multi-Scale Spectrum ($M \le 64$), and Independent Theorem~\ref{thm:inertia_cert} Validation}{E1: Energy Partition, Multi-Scale Spectrum (M <= 64), and Independent Theorem 4.1 Validation}}
+\label{sec:e1}
+Table~\ref{tab:l1_ratio} and Figure~\ref{fig:l1_energy} confirm Lemma~\ref{lem:energy_partition} across $n_g \in \{16, 32, 48, 64, 128\}$ and $\gamma \in \{10^2, 10^4, 10^6\}$: $\Atilde_i = A_i - \diag(s_i)$ attains exactly $4.0000 = k_m$ in every case, whereas directly using the local Dirichlet principal submatrix $A_i = R_i A R_i^T$ reaches $\EOneMaxDirichletRatio$.
+
+\input{tables/tab1_l1_ratio}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{output/paper_figures/fig2_e1_energy_partition.pdf}
+    \caption{Energy partition verification (E1): (a) Neumann-type operator $\Atilde_i = A_i - \diag(s_i)$ achieves $\lambda_{\max} \equiv 4.0000$; (b) local Dirichlet submatrix $A_i = R_i A R_i^T$ violates energy partitioning with contrast.}
+    \label{fig:l1_energy}
+\end{figure}
+
+Table~\ref{tab:t1_spectrum} and Figure~\ref{fig:t1_t2}(a) verify the tight BAS spectral bound Theorem~\ref{thm:spectral_bound} across both contrast ($\gamma = 10^3, 10^5, 10^7$) and subdomain count ($M = 9, 16, 64$). The observed condition number remains tightly clustered at $\kappa = \EOneKappaSmall$ ($M=9$), $\EOneKappaMed$ ($M=16$), and $\EOneKappaLarge$ ($M=64$), with $\lambda_{\min} \ge \EOneLamMinObs \gg \mu_* = \EOneMuTheory$ and $\lambda_{\max} \le \EOneLamMaxObs = k_c = 4.0$ (well below $\kappa^* = k_c k_m \tau = 20.8$).
+
+\input{tables/tab2_t1_spectrum}
+
+To avoid tautological validation against $Z^T H Z$ or reusing a small subdomain pool, we generate $\EOneIndTrials$ \emph{distinct} random high-contrast PDEs (independent log-normal + random channel fields, $\gamma \in [10^2, 10^6]$) and compare the bordered certificate against an independent full-space generalized eigensolve of $(B_i, \Atilde_i)$ on exact eigenmode subsets (Figure~\ref{fig:t1_t2}(b)): we obtain $\EOneCertAcc$ ($\EOneIndTrials/\EOneIndTrials$) pass/fail agreement, $\EOneDefAcc$ exact deficit count agreement, and $\EOneOracleAcc$ rank oracle agreement.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{output/paper_figures/fig3_e1_spectrum_t2.pdf}
+    \caption{Experiment E1: (a) Multi-scale BAS spectrum across $M \in \{9, 16, 64\}$ and $\gamma \le 10^7$ vs.\ tight bounds $\mu_* = \EOneMuTheory$, $k_c = 4.0$, and $\kappa^* = 20.8$; (b) independent $\EOneIndTrials$-PDE full-space GEVP validation of certification, deficit counting, and rank oracle.}
+    \label{fig:t1_t2}
+\end{figure}
+
+\subsection{E2: Equal-Quality Multi-Seed Baselines and Stage-by-Stage Profile}
+\label{sec:e2}
+Table~\ref{tab:e2_baselines} and Figure~\ref{fig:e2_baselines} compare nine solvers over 5 random seeds on $48 \times 48$ grids ($M = 16$). Both B1 (dynamic-$k$ $B_i$-symmetric sparse shift-invert ARPACK \cite{lehoucq1998arpack}) and B2 (dense GenEO) achieve identical coarse dimension ($N_c = \ETwoBTwoNc$ on P1) and iteration count ($\ETwoBTwoIters$ iterations). For a fair comparison, B6 (Krylov recycling) uses the same 1-level Additive Schwarz local subdomain solves as GenEO and recycles approximate Ritz vectors extracted directly from solving the preceding query (with all setup timed).
+
+\input{tables/tab3_e2_baselines}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.96\textwidth]{output/paper_figures/fig4_e2_baselines.pdf}
+    \caption{Equal-quality multi-seed baseline comparison (E2, mean $\pm 1$ std over 5 seeds) including Cached + 1-Step Bordered Power (BP1) and 1-level Schwarz Krylov Recycling (B6).}
+    \label{fig:e2_baselines}
+\end{figure}
+
+\textbf{Stage-by-Stage Profile and Regime Comparison.} On P1 ($\gamma = 10^6$), CR-Adapt (Cached + BP1) completes in $\ETwoCRBPOnePOneMs$ ms (5-seed mean)---significantly faster than both equal-quality GenEO-Dense B2 ($\ETwoBTwoPOneMs$ ms) and GenEO-Sparse B1 ($\ETwoBOnePOneMs$ ms) with identical $\ETwoBTwoIters$ iterations and $N_c = \ETwoBTwoNc$ (across P1--P3, B2 ranges $\ETwoBTwoMinMs$--$\ETwoBTwoMaxMs$ ms). Its single-seed stage breakdown sums to $\ETwoProfSumMs$ ms (with minor residual variance vs.\ the 5-seed mean and Python loop dispatch): local operator and dense certificate setup $\ETwoProfOpMs$ ms, sparse 1-step bordered pre-smoothing $\ETwoProfPreMs$ ms, single-\texttt{dsytrf} certification $\ETwoProfCertMs$ ms, repair $\ETwoProfRepMs$ ms (zero repairs needed), factored coarse and local-solver setup $\ETwoProfPrecMs$ ms, and PCG solve $\ETwoProfPcgMs$ ms. On 2D scalar diffusion at $n_g=48$, PyAMG-RS ($\ETwoPyamgRsPOneMs$ ms) and 1-level Schwarz Krylov recycling B6 ($\ETwoBSixPOneMs$ ms, $\ETwoBSixPOneIters$ iterations) remain faster in single-query wall-clock time.
+
+\subsection{\texorpdfstring{E3: Candidate Source Ablation and Real Principal Angles $\bar{\theta}_{\max}$}{E3: Candidate Source Ablation and Real Principal Angles}}
+\label{sec:e3}
+Table~\ref{tab:e3_ablation} and Figure~\ref{fig:e3_ablation} connect Theorem~\ref{thm:predictor_angle} directly to real candidate subspaces on perturbed $\gamma = 10^6$ channels ($r^*_{\mathrm{tot}} = \EThreeRStar$). Raw cached modes have mean principal angle $\bar{\theta}_{\max} = \EThreeCachedTheta$ rad (exceeding $\theta_{\mathrm{crit}}^{(0)} = \ENineThetaCritZero$ rad), yielding $\EThreeCachedPass$ pass rate and $N_c / r^*_{\mathrm{tot}} = \EThreeCachedInflation$. Applying a single exact bordered power step (Cached + 1-Step BP) places $\bar{\theta}_{\max} = \EThreeCachedTheta$ rad well inside the contrast-independent pass angle $\theta_{\mathrm{crit}}^{(1)} = \ENineThetaCritOneGen$ rad (for the representative E9 subdomain) and lowers the post-smoothing angle to $\EThreeBPOneTheta$ rad, boosting the immediate pass rate to $\EThreeBPOnePass$ and eliminating all local repair solves while maintaining minimal rank inflation ($\EThreeBPOneInflation$) with comparable or slightly lower single-query runtime ($\EThreeBPOneTotalMs$ vs.\ $\EThreeCachedTotalMs$ ms for raw cached CR-Adapt, as pre-smoothing offsets the eliminated $25\%$ repair solves). Every certified variant converges in $\le 20$ iterations.
+
+\input{tables/tab4_e3_ablation}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{output/paper_figures/fig5_e3_ablation.pdf}
+    \caption{Candidate source ablation (E3): exact bordered 1-step pre-smoothing raises immediate pass rate to $\EThreeBPOnePass$ while keeping rank inflation minimal ($\EThreeBPOneInflation$).}
+    \label{fig:e3_ablation}
+\end{figure}
+
+\subsection{\texorpdfstring{E4: Multi-Seed Perturbation Sweep, Converged $n_g=128$ ($M=64$), and 10-Step Sequence}{E4: Multi-Seed Perturbation Sweep, Converged ng=128 (M=64), and 10-Step Sequence}}
+\label{sec:e4}
+Table~\ref{tab:e4_phase} and Figure~\ref{fig:e4_phase}(a) sweep $\eta \in [0, 0.40]$ over 10 seeds $\times$ 16 subdomains ($160$ samples/$\eta$, $\mathrm{tol} = 10^{-7}$). Adding 1-step exact bordered power dramatically boosts pass rates across every perturbation level: from $\EFourPassRawZeroTwo$ to $\EFourPassBPOneZeroTwo$ at $\eta = 0.02$, from $\EFourPassRawZeroFive$ to $\EFourPassBPOneZeroFive$ at $\eta = 0.05$, and still $\EFourPassBPOneMaxEta$ at $\eta = 0.40$, while maintaining $0\%$ failure across all 80 runs and bounding worst-case latency below B4 at $\eta = 0.40$ (Table~\ref{tab:e4_phase}). Warm-Start BP2 (B3, 2 bordered power steps at fixed cached rank without an inertia rank oracle) also reaches $\mathrm{tol} = 10^{-7}$ within 300 iterations here, though without any guarantee when newly injected defects increase the local GenEO rank $r_i^*$, whereas 1-level Schwarz Krylov recycling (B6) fails on up to \EFourBSixFailMax{} of realizations (\EFourBSixFailMin--\EFourBSixFailMax{} on four of the five levels $\eta \ge 0.10$, and $0\%$ at $\eta = 0.20$) when global Ritz vectors cannot resolve shifted interface channels.
+
+\input{tables/tab5_e4_phase}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.96\textwidth]{output/paper_figures/fig6_e4_perturbation_multiquery.pdf}
+    \caption{Experiment E4: (a) multi-seed raw vs.\ 1-step bordered power pass rate (mean $\pm 1$ std) across $\eta \in [0, 0.40]$; (b) cumulative wall-clock time over a 10-step parametric evolution sequence on a $128 \times 128$ grid ($16{,}129$ DOFs, $M = 64$, $100\%$ converged under Gauss--Radau relative energy-norm stopping).}
+    \label{fig:e4_phase}
+\end{figure}
+
+\textbf{Converged $n_g = 128$ ($M = 64$) Cost-Model Test and 10-Step Parametric Sequence.}
+Certification pays off over post-detection caching (B4) whenever $T_{\mathrm{cert}} + T_{\mathrm{repair}} < P(\mathrm{fail}) \cdot (T_{\mathrm{wasted\_pcg}} + T_{\mathrm{full\_rebuild}})$. At $n_g = 48$ ($M = 16$), B4's wasted-solve penalty is modest ($\le \EFourBFourMaxMs$ ms), so B4 remains faster on average. On a larger $128 \times 128$ grid ($16{,}129$ interior DOFs, $M = 64$ subdomains, $\gamma = 10^6$), the float64 Euclidean residual floor exceeds $10^{-8}$, so all three solvers (B2, B4, and CR-Adapt) use the verified Gauss--Radau relative energy-norm stopping criterion ($\mathrm{tol} = 10^{-8}$, Corollary~\ref{cor:posteriori}) and achieve $100\%$ convergence (verified true relative $A$-norm error $\EFourLargeCRTrueAErr$ against direct \texttt{spsolve}). When three new high-contrast channels cross multiple subdomains, B4 stalls at 35 iterations and triggers a full 64-subdomain rebuild ($\EFourLargeBFourIters$ total iterations, $\EFourLargeBFourS$ s), fresh B2 converges in $\EFourLargeBTwoIters$ iterations ($\EFourLargeBTwoS$ s), and CR-Adapt (BP1) certifies $\EFourLargeCRPass$ of subdomains immediately ($T_{\mathrm{cert}} = \EFourLargeCRCertS$ s, deflated Krylov $T_{\mathrm{repair}} = \EFourLargeCRRepS$ s, factored coarse and local-solver setup $\EFourLargeCRPrecS$ s, PCG $\EFourLargeCRPcgS$ s), converging in $\EFourLargeCRIters$ iterations and $\EFourLargeCRS$ s---$\EFourLargePctFasterBFour$ faster than B4 ($\EFourLargeSpeedupBFour\times$) and $\EFourLargeSpeedupBTwo\times$ faster than fresh B2.
+
+Extending this to a 10-step parametric evolution sequence on the $128 \times 128$ grid ($M = 64$, Figure~\ref{fig:e4_phase}(b), smooth $\eta = 0.03$ drift per step plus new cross-subdomain fracture channels at steps 3, 6, and 9), all three solvers converge on $10/10$ queries: fresh B2 accumulates $\EFourSeqBTwoS$ s, whereas CR-Adapt (BP1) maintains a mean immediate pass rate of $\EFourSeqMeanPass$ and completes all 10 queries in $\EFourSeqCRS$ s ($\EFourSeqSpeedupBTwo\times$ faster than fresh B2 with \emph{a priori} spectral certification on every step). Because all steps in this smooth-drift sequence remain below the 35-iteration stagnation trigger under the tight Gauss--Radau bound, B4 triggers $\EFourSeqRebuilds$ full rebuilds and totals $\EFourSeqBFourS$ s cumulatively, illustrating the exact cost-model trade-off: post-detection caching wins when queries remain below the stagnation threshold without rebuilding, whereas CR-Adapt wins whenever structural changes force rebuilds (e.g., $\EFourLargePctFasterBFour$ faster than B4 in the 3-channel event above) or when \emph{a priori} spectral guarantees are mandatory.
+
+\subsection{\texorpdfstring{E5: 2D and 3D Sparse PARDISO Haynsworth Scaling ($n_i = 64 \dots 10{,}648$)}{E5: 2D and 3D Sparse PARDISO Haynsworth Scaling (ni = 64..10648)}}
+\label{sec:e5}
+Table~\ref{tab:e5_scaling} and Figure~\ref{fig:e5_scaling} benchmark local certification against sparse eigensolvers across both 2D ($n_i \in [64, \EFiveTwoDMaxNi]$) and 3D ($n_i \in [64, \EFiveThreeDMaxNi]$) subdomains---plus floating Neumann subdomains ($n_0 = 1$) at maximum size---under single-threaded BLAS/MKL. All methods use identical rank $r_i^+ = k = 6$, full matrix and constraint assembly is included in certification timings, and all three sparse methods share the identical Intel MKL PARDISO backend \cite{schenk2004solving, schenk2006fast}: Sparse Haynsworth $LDL^T$ (Theorem~\ref{thm:haynsworth}, \texttt{mtype=-2}) vs.\ $B_i$-symmetric sparse shift-invert ARPACK \cite{lehoucq1998arpack} vs.\ real warm-started preconditioned LOBPCG \cite{knyazev2001toward} seeded with genuine $5\%$ $A$-norm perturbed eigenvectors (verified initial $A$-principal angle $\theta_A = \EFiveWarmAngleTwoD$ rad in 2D and $\EFiveWarmAngleThreeD$ rad in 3D). On small 2D subdomains, dense equilibrated \texttt{dsytrf} is $\EFiveSpeedupMin\times$--$\EFiveSpeedupMax\times$ faster than dense \texttt{eigh} ($n_i \le 400$; crossover vs.\ sparse Haynsworth at $n_i \approx \EFiveCrossoverNi$, below which dense \texttt{dsytrf} is fastest; at $n_i = 64$, SciPy's LOBPCG fails to converge the 6th eigenpair within its 20-iteration cap). Above $n_i > 400$, Sparse PARDISO Haynsworth eliminates the $\mathcal{O}(n_i^3)$ dense bottleneck and outperforms ARPACK at every scale; against synthetic $5\%$ $A$-norm warm-start LOBPCG, it outperforms LOBPCG across all tested 3D sizes $n_i \ge 216$ and for $n_i \ge 3{,}600$ in 2D (at intermediate 2D sizes $n_i \in \{256, 400, 1{,}024, 1{,}600\}$ and $n_i = 64$ in 3D, LOBPCG is comparable or slightly faster on the tight $\theta_A \approx 0.05$ rad synthetic seed). At maximum size, Sparse Haynsworth requires $\EFiveTwoDHaynMaxMs$ ms (2D, $n_i = \EFiveTwoDMaxNi$) vs.\ $\EFiveTwoDSiMaxMs$ ms for ARPACK ($\EFiveTwoDSpeedupSi\times$) and $\EFiveTwoDLobMaxMs$ ms for synthetic warm-start LOBPCG ($\EFiveTwoDSpeedupLob\times$); in 3D ($n_i = \EFiveThreeDMaxNi$, $22^3$), it requires $\EFiveThreeDHaynMaxMs$ ms vs.\ $\EFiveThreeDSiMaxMs$ ms for ARPACK ($\EFiveThreeDSpeedupSi\times$) and $\EFiveThreeDLobMaxMs$ ms for warm-start LOBPCG ($\EFiveThreeDSpeedupLob\times$). Moreover, under a realistic $5\%$ lognormal physical coefficient perturbation at $n_i = \EFiveTwoDMaxNi$ (2D), the actual cached-basis angle widens to $\theta_A = \EFivePhysAngleTwoD$ rad and Sparse Haynsworth ($\EFivePhysHaynMs$ ms) outperforms warm-start LOBPCG ($\EFivePhysLobMs$ ms) by $\EFivePhysSpeedupLob\times$. On floating Neumann subdomains ($n_0 = 1$), Sparse Haynsworth achieves $\EFiveFloatTwoDSpeedupSi\times$ over ARPACK ($\EFiveFloatTwoDSpeedupLob\times$ vs.\ synthetic warm-start LOBPCG, $\EFiveFloatTwoDHaynMs$ ms) in 2D and $\EFiveFloatThreeDSpeedupSi\times$ over ARPACK ($\EFiveFloatThreeDSpeedupLob\times$ over synthetic warm-start LOBPCG, $\EFiveFloatThreeDHaynMs$ ms) in 3D.
+
+\input{tables/tab6_e5_scaling}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.96\textwidth]{output/paper_figures/fig7_e5_cost_scaling.pdf}
+    \caption{Local certification vs.\ sparse eigensolve scaling (E5, equal rank $r_i^+ = k = 6$, full assembly timed, 1 MKL/BLAS thread): (a) 2D subdomains ($n_i = 64 \to \EFiveTwoDMaxNi$); (b) 3D subdomains ($n_i = 64 \to \EFiveThreeDMaxNi$), including floating $n_0=1$ Neumann markers and asymptotic slope guides.}
+    \label{fig:e5_scaling}
+\end{figure}
+
+\subsection{\texorpdfstring{E6: $\gamma = 10^7$ Energy-Norm Stopping and 2D High-Contrast Composite Elasticity ($n_0 = 3$)}{E6: High-Contrast Scalar Energy-Norm Stopping and 2D Composite Elasticity (n0 = 3)}}
+\label{sec:e6}
+Table~\ref{tab:e6_stress} reports two stress tests:
+\begin{enumerate}
+    \item \textbf{Scalar Composite $\gamma = 10^7$}: Stopping on the Gauss--Radau relative energy-norm bound (Corollary~\ref{cor:posteriori}) terminates in $\ESixCREneIters$ iterations vs.\ $\ESixCRResIters$ iterations for relative Euclidean residual at $\mathrm{tol} = 10^{-6}$, avoiding sensitivity to the measured $\ESixResFloor$ float64 direct-solver Euclidean residual floor.
+    \item \textbf{2D Heterogeneous Plane-Strain $Q_1$ Linear Elasticity ($E_{\max}/E_{\min} = 10^6$, $N_{\mathrm{dof}} = \ESixElastDofs$, $\tau_{\mathrm{el}} = \ESixElastTau$)}: On a $32 \times 32$ composite mesh with $35\%$ random stiff elements at both $\nu = 0.35$ and nearly incompressible $\nu = 0.48$, we provide PyAMG-SA with the standard $2 \times 2$ BSR block format \emph{and} all 3 exact analytic rigid-body near-nullspace vectors (RBM). Because disconnected stiff composite phases create multiple stiff islands per subdomain---each supporting 3 local rigid-body modes beyond the 3 global RBM vectors---all three AMG variants stall at $\ESixElastSARBMIters$ iterations even when evaluated under the exact relative $A$-norm error (remaining at $\ESixElastSARBMAErr$ at $\nu = 0.35$ and $\ESixElastNuFourEightSARBMAErr$ at $\nu = 0.48$; PyAMG-SA relative residuals $\ESixElastSARBMRes$--$\ESixElastSATunedRBMRes$ at $\nu = 0.35$ and $\ESixElastNuFourEightSARBMRes$ for default PyAMG-SA at $\nu = 0.48$). This same physical heterogeneity accounts for the GenEO coarse-space fraction $N_c / N_{\mathrm{dof}} \approx \ESixElastNcPctLo$--$\ESixElastNcPctHi$, which is intrinsic to high-contrast percolating composites. Using exact elementwise SPSD Neumann assembly, floating interior subdomains satisfy $\norm{\Atilde_i K_i}_F/\norm{\Atilde_i}_F \le \ESixElastKerRes$ at $\nu = 0.35$ and $\le \ESixElastNuFourEightKerRes$ at $\nu = 0.48$ with analytic $n_0 = \ESixElastKernel$ rigid-body modes (zero kernel eigensolves); the bordered inertia certificate verifies $\ESixElastCert$ subdomains, Certified GenEO (Cold) converges in $\ESixElastColdIters$ iterations ($\ESixElastColdMs$ ms, $\nu = 0.35$) and $\ESixElastNuFourEightColdIters$ iterations ($\ESixElastNuFourEightColdMs$ ms, $\nu = 0.48$), while CR-Adapt (Cached+BP1) on a $3\%$ perturbed composite certifies $\ESixElastCRBPOnePass$ of subdomains immediately at $\nu = 0.35$ ($\ESixElastCRBPOneIters$ iterations, $\ESixElastCRBPOneMs$ ms) and $\ESixElastNuFourEightCRBPOnePass$ immediately at $\nu = 0.48$ ($\ESixElastNuFourEightCRBPOneIters$ iterations, $\ESixElastNuFourEightCRBPOneMs$ ms, where larger $N_c$ increases the bordered matrix size $n_i + r'$).
+\end{enumerate}
+
+\input{tables/tab7_e6_stress}
+
+\subsection{\texorpdfstring{E7, E8, and E9: Ill-Conditioned FP Sweep, Gauss--Radau Efficiency, and General $s$-Step Theorem~\ref{thm:predictor_angle}}{E7, E8, and E9: Ill-Conditioned FP Sweep, Gauss-Radau Efficiency, and General s-Step Theorem 6.1}}
+\label{sec:e7_e9}
+\textbf{E7 (Ill-Conditioned Floating-Point Sweep, $\gamma = 10^4 \dots 10^{12}$).} Table~\ref{tab:e7_fp} and Figure~\ref{fig:e7_e9}(a) sweep contrast across eight orders of magnitude (including $\gamma = 10^{11}$) at near-threshold perturbation $\delta_\tau = 10^{-6}$, auditing both the dense Weyl gate \eqref{eq:weyl_ratio} and the composite sparse Haynsworth gate $\eta_{\mathrm{Weyl}, i}^{\mathrm{sp}} < 1$ alongside Rump's verified SPD test. With power-of-2 equilibration \eqref{eq:equilibration} and exact topological boundary kernel detection, observed pivot growth stays tightly bounded ($\max \rho_{\mathrm{obs}} = \ESevenRhoMax$) and the independently audited exact reconstructed backward error remains $\le \ESevenBwdErrMax$ across every contrast. Including both $H_i$ and border-block $C_i$ assembly rounding ($\beta_{H,\mathrm{form}} + \beta_{C,\mathrm{form}}$) and the strict saddle-block inverse lower bound $\max(\norm{S_i^{-1}}_2, \norm{X S_i^{-1}}_2)$ yields $0.0\%$ false negatives across all tested contrasts $\gamma \in [10^4, 10^{12}]$ for Dense Weyl, Sparse Haynsworth Weyl, and Rump alike (whereas bare 1-sided $LDL^T$ without stability gating incurs $11.1\%$ silent FN at $\gamma = 10^{11}$). For $\gamma \le 10^8$, Dense Weyl incurs $0.0\%$ over-rejection (and $0.0\%$ at $\gamma \le 10^6$ for Sparse Haynsworth Weyl). Once contrast reaches $\gamma \ge 10^{10}$ ($\min \mathrm{rcond}_1 = \ESevenRcondMinTen$ at $\gamma = 10^{10}$, dropping to $\ESevenRcondMinEleven$ at $10^{11}$ and $\ESevenRcondMinTwelve < u$ at $10^{12}$), border-block assembly cancellation $\mathcal{O}(\gamma^{1/2} u)$ and ill-conditioning drive $\eta_{\mathrm{Weyl},\max}$ above $1$ ($\ESevenWeylRatioTwelve$ at $\gamma = 10^{12}$), triggering conservative rejection ($\ESevenWeylOrTwelve$ Dense Weyl, $\ESevenSparseWeylOrTwelve$ Sparse Weyl, $\ESevenRumpOrTwelve$ Rump) rather than silent false negatives. This delineates the practical double-precision boundary: whenever $\mathrm{rcond}_1 \lesssim u$ or assembly cancellation approaches $\delta_\tau$, Proposition~\ref{prop:guard_margin} guard margins, Rump's verified SPD check, or higher precision should be used.
+
+\input{tables/tab8_e7_fp}
+
+\textbf{E8 (Corollary~\ref{cor:posteriori} vs.\ Gauss--Radau Efficiency).} Using the tight BAS lower bound Theorem~\ref{thm:spectral_bound}, optional 10-step Sturm bisection takes $\EEightSturmMs$ ms and tightens $\kappa^*$ from $\EEightKappaStar$ to $\EEightKappaPost$ (limited by the structural $\hat{\tau} \ge 1$ floor). Evaluating actual $A$-norm error at mid-solve ($k=8$), the non-lagging Meurant--Tich\'y Gauss--Radau recurrence improves the efficiency index from $\EEightCorEff$ (Corollary~\ref{cor:posteriori} Rayleigh bound) to $\EEightGrEff$ at negligible cost.
+
+\textbf{E9 (General Rank-$r$ Mode-Weighted Theorem~\ref{thm:predictor_angle}).} Figure~\ref{fig:e7_e9}(b) validates \eqref{eq:t5_s_step} across $\theta \in [0, 0.80]$ rad on subdomain 4 ($r = \ENineRefR$, $\lambda_1 = \ENineLamOne$, $\lambda_r = \ENineLamR$, $\lambda_{r+1} = \ENineLamRpOne$), testing \emph{both} high-contrast mode $j = 1$ and near-threshold worst-case mode $j = r$. For $s = 0$, the critical pass angle collapses to $\theta_{\mathrm{crit}}^{(0)} = \ENineThetaCritZero$ rad (defect $\ENineDefZeroMax$ at $\theta = 0.80$). For $s = 1$, the mode-weighted factor is $\Phi_1 = \ENinePhiOne$ (closely matched by the contrast-independent universal upper bound $\lambda_{r+1}/4 = \ENinePhiOneUniv$), raising the \emph{general} worst-case pass angle by $\ENineCritGainOne\times$ to $\theta_{\mathrm{crit}}^{(1)} = \ENineThetaCritOneGen$ rad (universal bound $\ENineThetaCritOneUniv$ rad; $\theta_{\mathrm{crit}}^{(2)} = \ENineThetaCritTwoGen$ rad for $s = 2$). At $\theta = 0.80$ rad, actual defects are $\ENineDefOneJOneMax$ ($j = 1$) and $\ENineDefOneJRMax$ ($j = r$), both strictly bounded by $\ENineBoundOneMax$ (resolved clearly in the zoomed inset of Figure~\ref{fig:e7_e9}(b)), placing E3's real cached angles ($\bar{\theta}_{\max} = \EThreeCachedTheta$ rad) well inside the guaranteed pass region.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.96\textwidth]{output/paper_figures/fig8_e7_e9_fp_angle.pdf}
+    \caption{(a) Ill-conditioned FP sweep across $\gamma \in [10^4, 10^{12}]$ showing minimum equilibrated $\mathrm{rcond}_1(\widehat{\Kbord}_s)$ and over-rejection rates of Dense Weyl ($\eta_{\mathrm{Weyl}} < 1$), Sparse Haynsworth Weyl ($\eta_{\mathrm{Weyl}}^{\mathrm{sp}} < 1$), and Rump SPD (E7); (b) general rank-$r$ mode-weighted Theorem~\ref{thm:predictor_angle} ($s = 0, 1, 2$) testing both high-contrast ($j = 1$) and near-threshold ($j = r$) modes with E3 real cached angle overlay and zoomed $s=1,2$ inset (E9).}
+    \label{fig:e7_e9}
+\end{figure}
+
+\subsection{\texorpdfstring{E10: 3D High-Contrast Diffusion Weak Scaling ($N_{\mathrm{dof}} \le 110{,}592$) and 8-Step Topology-Jump Sequence}{E10: 3D High-Contrast Diffusion Weak Scaling and 8-Step Topology-Jump Sequence}}
+\label{sec:e10}
+To validate scalability in three dimensions where $k_m = k_c = 8$ and local overlapping subdomains exceed dense limits ($n_i \le \ETenMaxNi$), Experiment E10 evaluates 3D high-contrast diffusion ($\gamma = 10^6$, $\tau = 1.50$, Gauss--Radau relative energy stopping $\mathrm{tol} = 10^{-7}$ for Schwarz methods; native relative residual $\mathrm{tol} = 10^{-7}$ for PyAMG-SA-T) with single-threaded Intel MKL PARDISO across all sparse Schwarz methods.
+\begin{enumerate}
+    \item \textbf{3D Weak Scaling (Table~\ref{tab:e10_3d_weak}, Figure~\ref{fig:e10_3d}(a))}: Fixing each subdomain interior brick at $12^3$ ($\delta = 1$) and scaling $M \in \{2^3 = 8,\; 3^3 = 27,\; 4^3 = \ETenMaxM\}$ ($N_{\mathrm{dof}} = 24^3, 36^3, 48^3 = \ETenMaxDofs$), PCG iteration counts for Sparse-PARDISO CR-Adapt (Cached+BP1) remain completely flat and contrast-independent ($\ETenWeakItersMin$--$\ETenWeakItersMax$ iterations across $M = 8 \to \ETenMaxM$, matching fresh sparse GenEO). On the largest $48^3$ ($\ETenMaxDofs$-DOF, $M = \ETenMaxM$) problem with a localized bridge perturbation, CR-Adapt certifies $\ETenMaxCRPass$ of 3D subdomains immediately via BP1 plus Sparse Haynsworth $LDL^T$ and completes end-to-end in $\ETenMaxCRS$ s---delivering a $\ETenMaxSpeedupBOne\times$ wall-clock speedup over fresh PARDISO GenEO B1 ($\ETenMaxBOneS$ s) and a $\ETenMaxSpeedupLob\times$ speedup over real warm-start preconditioned LOBPCG ($\ETenMaxLobS$ s), because LOBPCG must still execute a local eigensolve on every subdomain whereas CR-Adapt repairs only deficient bricks. We also transparently report that on single-threaded scalar 3D diffusion, compiled C/C++ PyAMG-SA (Tuned) completes $48^3$ in $\ETenMaxAmgS$ s ($\ETenMaxAmgIters$ iterations); CR-Adapt is designed specifically to amortize GenEO setup in regimes where spectral domain decomposition is required (such as high-contrast composite elasticity in E6 where rigid-body-equipped PyAMG stalls, or distributed-memory domain decomposition where subdomain solves embarrassingly parallelize across ranks).
+    \item \textbf{8-Step 3D Sequential Multi-Event Topology-Jump Sequence (Figure~\ref{fig:e10_3d}(b))}: On $36^3 = \ETenSeqDofs$ DOFs ($M = \ETenSeqM$, $\gamma = 10^6$), smooth background drift is punctuated by two sequential 3D high-contrast bridge events at steps 3 and 6 that increase local GenEO rank. Equipped with 1-step exact bordered pre-smoothing (BP1, Theorem~\ref{thm:predictor_angle}), CR-Adapt maintains a mean post-initialization immediate pass rate of $\ETenSeqMeanPass$, surgically repairing only the few deficient 3D bricks at topology jumps while accumulating $\ETenSeqCRS$ s vs.\ $\ETenSeqBOneS$ s for fresh sparse GenEO ($\ETenSeqSpeedupBOne\times$ speedup) and $\ETenSeqLobS$ s for real warm-start LOBPCG ($\ETenSeqSpeedupLob\times$ speedup). Heuristic Trigger B7 accumulates $\ETenSeqHeurS$ s here because the two large 3D bridges induce sufficient local Frobenius change ($> 5\%$) to trigger rebuilds while skipping certification on smooth steps; however, as Experiment E11 demonstrates next, heuristic triggers carry an unquantifiable risk of silent false negatives whenever thin percolation bridges induce small Frobenius changes.
+\end{enumerate}
+
+\input{tables/tab9_e10_3d}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.96\textwidth]{output/paper_figures/fig9_e10_3d_scaling_sequence.pdf}
+    \caption{3D high-contrast diffusion benchmarks with Intel MKL PARDISO (E10, $\gamma = 10^6$): (a) weak scaling across $M \in \{8, 27, 64\}$ up to $48^3 = \ETenMaxDofs$ DOFs with $M$-independent iteration counts; (b) 8-step 3D sequential multi-event topology-jump sequence ($36^3 = \ETenSeqDofs$ DOFs, $M = \ETenSeqM$).}
+    \label{fig:e10_3d}
+\end{figure}
+
+\subsection{E11: Adversarial Percolation Bridging Counterexample vs.\ Heuristic Triggers and Proposition~\ref{prop:guard_margin} Audit}
+\label{sec:e11}
+A natural question is whether simple coefficient-norm change heuristics---recomputing subdomain $i$ only when $\delta_{F,i} := \norm{A_i^{(k)} - A_i^{(k-1)}}_F / \norm{A_i^{(k-1)}}_F > \delta_{\mathrm{heur}}$ (Baseline B7)---can replace algebraic inertia certification. Table~\ref{tab:e11_bridging} and Figure~\ref{fig:e11_bridging} construct a physically grounded percolation / thin-fracture breakthrough counterexample ($64 \times 64$ grid, $M = 16$): each subdomain already contains an interior high-contrast plate ($a = 10^6$), and at query $k$ thin 1-node-wide fractures ($a = 1.5 \times 10^4$) open across the vertical interfaces of the two middle subdomain rows. Because the background plates dominate $\norm{A_i^{(k-1)}}_F$, the 8 directly fractured middle subdomains experience $\delta_{F,i} \le \EElevenMaxDeltaPct$, while the 4 adjacent top-row subdomains experience tiny $\sim 2 \times 10^{-5}\%$ overlap-halo perturbations (Figure~\ref{fig:e11_bridging}(a), log scale)---all completely invisible to heuristic triggers at $\delta_{\mathrm{heur}} \in \{2\%, 5\%, 10\%\}$ (triggering $\EElevenHeurRecomp/16$ rebuilds, $100\%$ silent false negatives). Yet physically, the fractures introduce brand-new interface modes orthogonal to the constant kernel with uncaptured GenEO eigenvalue up to $\EElevenMaxNewLam \gg \tau = 1.30$, causing B7's PCG iteration count to blow up $\EElevenBlowup\times$ relative to CR-Adapt ($\EElevenHeurIters$ vs.\ $\EElevenCRIters$ iterations, and $\EElevenBlowupVsBTwo\times$ relative to fresh B2's $\EElevenBTwoIters$ iterations; note that on this small 2D grid B7's wall-clock time $\EElevenHeurMs$ ms remains lower than CR-Adapt's $\EElevenCRMs$ ms because it skips all certification, illustrating the trade-off between uncertified speed and guaranteed iteration control). In contrast, CR-Adapt's bordered inertia certificate deterministically detects all $\EElevenCRDeficits$ missing modes across the exact $\EElevenCRRepaired/16$ affected subdomains (leaving the 4 untouched bottom-row subdomains unperturbed, zero false negatives) and restores $\EElevenCRIters$-iteration convergence ($\EElevenCRGuardIters$ iterations and $\EElevenCRGuardRepaired/16$ repaired with Proposition~\ref{prop:guard_margin} guard margin $\varepsilon_{\mathrm{guard}} = 10^{-2}$). Finally, across $\EElevenPropTrials$ true near-threshold violation trials (omitted eigenvalue strictly exceeding $\tau_t$ by $10^{-6}$--$10^{-4}$), Proposition~\ref{prop:guard_margin} yields $\EElevenPropFN/\EElevenPropTrials$ false negatives, while also conservatively capturing $\EElevenPropGBCaught/\EElevenPropGBTrials$ guard-band borderline trials inside $(\tau_{\mathrm{cert}}, \tau_t]$.
+
+\input{tables/tab10_e11_bridging}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.96\textwidth]{output/paper_figures/fig10_e11_bridging_counterexample.pdf}
+    \caption{Adversarial percolation bridging counterexample (E11): (a) local Frobenius changes $\delta_{F,i}$ on a log scale showing all 12 affected subdomains (8 fractured middle $\sim 1.2\%$ + 4 overlap-halo top $\sim 2 \times 10^{-5}\%$) well below $\delta_{\mathrm{heur}} = 2\%$; (b) silent false negatives cause a $\EElevenBlowup\times$ PCG blowup for B7 vs.\ CR-Adapt (initial $k=0$ residual exceeds $1$ due to the high-contrast coarse-projected starting guess $u_0 = R_0^T A_0^{-1} R_0 f$).}
+    \label{fig:e11_bridging}
+\end{figure}
+
+% =========================================================================
+% SECTION 8: DISCUSSION AND CONCLUSION
+% =========================================================================
+\section{Discussion, Limitations, and Conclusion}
+\label{sec:conclusion}
+
+We developed an inertia-certified reuse, pre-smoothing, and targeted repair framework (CR-Adapt) for GenEO coarse spaces grounded in Gould's bordered inertia theorem, Haynsworth sparse symmetric indefinite additivity, Neumann-type local operators, and shared sparse bordered saddle-point solves. Four key takeaways emerge:
+\begin{enumerate}
+    \item \textbf{Contrast-Independent Pre-Smoothing and Shared Sparse Repair Unlock Practical Reuse}: Unsmoothed candidate bases suffer an $\mathcal{O}(\gamma^{-1/2})$ collapse of $\theta_{\mathrm{crit}}$ ($\ENineThetaCritZero$ rad). A single sparse exact bordered power step \eqref{eq:bordered_power} achieves the universal contrast-independent bound $\Phi_1 \le \lambda_{r+1}/4$, raising the general worst-case pass angle by $\ENineCritGainOne\times$ to $\ENineThetaCritOneGen$ rad uniformly over all $r$ modes, lifting E3 pass rates to $\EThreeBPOnePass$ with minimal rank inflation ($\EThreeBPOneInflation$), and delivering a $\EFourSeqSpeedupBTwo\times$ cumulative speedup over fresh GenEO across a converged 10-step 2D sequence ($n_g = 128$, $M = 64$).
+    \item \textbf{Sparse PARDISO Haynsworth Certification Scales to 3D ($N_{\mathrm{dof}} \le \ETenMaxDofs$)}: Dispatching subdomains with $n_i > 400$ to Intel MKL PARDISO (\texttt{mtype=-2}) eliminates the $\mathcal{O}(n_i^3)$ dense bottleneck, beating PARDISO-backed shift-invert ARPACK by $\EFiveTwoDSpeedupSi\times$ (2D, $n_i = \EFiveTwoDMaxNi$) and $\EFiveThreeDSpeedupSi\times$ (3D, $n_i = \EFiveThreeDMaxNi$) and beating synthetic $5\%$ $A$-norm warm-start LOBPCG by $\EFiveTwoDSpeedupLob\times$ (2D, rising to $\EFivePhysSpeedupLob\times$ under a real $5\%$ physical perturbation) and $\EFiveThreeDSpeedupLob\times$ (3D) at equal rank $r_i^+ = k = 6$, as well as on floating $n_0=1$ subdomains ($\EFiveFloatThreeDSpeedupSi\times$ vs.\ ARPACK and $\EFiveFloatThreeDSpeedupLob\times$ vs.\ LOBPCG in 3D). On 3D weak scaling ($M \in \{8, 27, \ETenMaxM\}$) and an 8-step 3D sequential topology-jump sequence (with BP1 pass rate $\ETenSeqMeanPass$), CR-Adapt maintains flat $\ETenWeakItersMin$--$\ETenWeakItersMax$ PCG iterations and achieves modest-to-consistent end-to-end speedups of $\ETenMaxSpeedupBOne\times$ ($48^3$ weak scaling) and $\ETenSeqSpeedupBOne\times$ (8-step sequence) over fresh sparse GenEO, and $\ETenMaxSpeedupLob\times$ / $\ETenSeqSpeedupLob\times$ over real warm-start LOBPCG.
+    \item \textbf{Algebraic Guarantees vs.\ Heuristic Triggers}: Audited floating-point stability ($\eta_{\mathrm{Weyl}, i} < 1$ and $\eta_{\mathrm{Weyl}, i}^{\mathrm{sp}} < 1$ with power-of-2 equilibration, $H_i$ and border-block $C_i$ assembly bounds, and saddle-block inverse monitoring, backward error $\le \ESevenBwdErrMax$ and $0.0\%$ FN in E7 tests up to $\gamma = 10^{12}$) paired with Proposition~\ref{prop:guard_margin} eliminates silent false negatives within double-precision conditioning limits, whereas Experiment E11 proves that even a $\EElevenMaxDeltaPct$ Frobenius perturbation from thin fracture percolation blinds coefficient-norm heuristics into a $\EElevenBlowup\times$ PCG blowup vs.\ CR-Adapt. In 2D heterogeneous composite elasticity, analytic $n_0 = \ESixElastKernel$ rigid-body kernels yield $\ESixElastColdIters$--$\ESixElastNuFourEightColdIters$ iterations where rigid-body-equipped PyAMG-SA stalls at $\ESixElastSARBMIters$ iterations (exact relative $A$-error up to $\ESixElastNuFourEightSATunedRBMAErr$).
+    \item \textbf{Scope and Future Work}: In single-threaded scalar diffusion---both small 2D grids ($n_g = 48$) and 3D scalar diffusion ($48^3$, where compiled C/C++ PyAMG-SA-T runs in $\ETenMaxAmgS$ s)---AMG remains faster in absolute single-core wall-clock time, and post-detection caching (B4) or Frobenius heuristics (B7, $\ETenSeqHeurS$ s on E10b) win when parameter changes either do not break convergence or exceed heuristic thresholds cleanly. CR-Adapt delivers its highest impact wherever GenEO spectral robustness is indispensable (e.g., high-contrast composite elasticity or thin-fracture percolation where AMG or heuristics fail) and in distributed-memory MPI clusters (e.g., PETSc/MUMPS \texttt{MatGetInertia}) and unstructured 3D heterogeneous elasticity ($n_0 = 6$), which are the natural next steps.
+\end{enumerate}
+
+\section*{Declarations}
+
+\paragraph{Funding}
+The author declares that no funds, grants, or other support were received during the preparation of this manuscript.
+
+\paragraph{Competing Interests}
+The author has no relevant financial or non-financial interests to disclose.
+
+\paragraph{Author Contributions}
+Huanhuan Li is the sole author and was responsible for conceptualization, methodology, formal analysis, software implementation, validation, visualization, and writing---original draft, review, and editing.
+
+\paragraph{Data and Code Availability}
+All source code, unit tests, benchmark scripts, and experimental data supporting the findings of this study are openly available at \url{https://github.com/LiHuan02/CR-Adapt-GenEO}.
+
+\paragraph{Use of AI-Assisted Technologies}
+During the preparation of this work, the author used generative AI-assisted tools for language polishing and software engineering refactoring. All mathematical derivations, proofs, numerical experiments, and the final manuscript text were independently verified and edited by the author, who takes full responsibility for the content of this publication.
+
+% =========================================================================
+% APPENDICES
+% =========================================================================
+\appendix
+\renewcommand{\thesection}{\Alph{section}}
+\renewcommand{\thesubsection}{\Alph{section}.\arabic{subsection}}
+\renewcommand{\thetheorem}{\Alph{section}.\arabic{theorem}}
+
+\section{Mathematical Proofs}
+\label{app:proofs}
+
+\subsection{\texorpdfstring{Proof of Theorem~\ref{thm:spectral_bound}}{Proof of Theorem 3.4}}
+\label{app:proof_t1}
+\begin{proof}
+Let $T_{\mathrm{BAS}} := M_{\mathrm{BAS}}^{-1} A = P_0 + (I - P_0) \bigl(\sum_{i=1}^M P_i\bigr) (I - P_0)$, where $P_i := R_i^T A_i^{-1} R_i A$ is $A$-self-adjoint and idempotent. Since $\R^{N_{\mathrm{dof}}} = V_0 \oplus_A V_0^{\perp_A}$ and $T_{\mathrm{BAS}} v = v$ for all $v \in V_0$, it suffices to bound $\inner{T_{\mathrm{BAS}} w}{w}_A = \sum_{i=1}^M \norm{P_i w}_A^2$ on $V_0^{\perp_A}$.
+
+\emph{Upper bound:} Partitioning $\{1, \dots, M\}$ into $k_c$ color classes $\mathcal{C}_1, \dots, \mathcal{C}_{k_c}$ where same-color subdomains satisfy $R_i A R_j^T = 0$ gives $\norm{\sum_{i=1}^M P_i w}_A^2 \le k_c \sum_{i=1}^M \norm{P_i w}_A^2$. By Cauchy--Schwarz,
+\[
+\sum_{i=1}^M \norm{P_i w}_A^2 = \inner{\sum_{i=1}^M P_i w}{w}_A \le \left(k_c \sum_{i=1}^M \norm{P_i w}_A^2\right)^{1/2} \norm{w}_A,
+\]
+whence $\sum_{i=1}^M \norm{P_i w}_A^2 \le k_c \norm{w}_A^2$ and $\lambda_{\max}(T_{\mathrm{BAS}}) \le \max(1, k_c) = k_c$.
+
+\emph{Lower bound:} For any $w \in V_0^{\perp_A}$ and subdomain $i$, decompose $x_i = R_i w = k_i + x_i'$ with $k_i \in \range(K_i)$, $x_i' \in U_i$, and let $w_i' = \Pi_{W_i^+} x_i'$ (the $\Atilde_i$-orthogonal projection onto $\range(W_i^+)$) and $v_i = x_i' - w_i' \in U_i$. Setting $u_i := D_i v_i$ and $u_0 := \sum_{i=1}^M R_i^T D_i (k_i + w_i') \in V_0$ yields $w = u_0 + \sum_{i=1}^M R_i^T u_i$ by \eqref{eq:pou_identity}, with $\norm{R_i^T u_i}_A^2 = v_i^T B_i v_i \le \tau_{\max} v_i^T \Atilde_i v_i \le \tau_{\max} x_i^T \Atilde_i x_i$. Summing over $i$ and applying Lemma~\ref{lem:energy_partition} gives $\sum_{i=1}^M \norm{R_i^T u_i}_A^2 \le k_m \tau_{\max} \norm{w}_A^2$. Because $w \in V_0^{\perp_A}$ and $u_0 \in V_0$, we have $\inner{w}{u_0}_A = 0$, so
+\begin{align*}
+\norm{w}_A^2 &= \inner{w}{\sum_{i=1}^M R_i^T u_i}_A = \sum_{i=1}^M \inner{P_i w}{R_i^T u_i}_A \\
+&\le \left(\sum_{i=1}^M \norm{P_i w}_A^2\right)^{1/2} \left(\sum_{i=1}^M \norm{R_i^T u_i}_A^2\right)^{1/2}.
+\end{align*}
+Squaring and applying the energy bound gives $\sum_{i=1}^M \norm{P_i w}_A^2 \ge (k_m \tau_{\max})^{-1} \norm{w}_A^2$. Combining with $T_{\mathrm{BAS}}|_{V_0} = I$ yields \eqref{eq:t1_bounds} \cite{spillane2014abstract, dolean2015introduction}.
+\end{proof}
+
+\subsection{\texorpdfstring{Proof of Theorem~\ref{thm:inertia_cert}}{Proof of Theorem 4.1}}
+\label{app:proof_t2}
+
+\begin{lemma}[Full Column Rank of $C_i$]
+\label{lem:full_col_rank}
+Under the hypotheses of Theorem~\ref{thm:inertia_cert}, the constraint matrix $C_i = [B_i K_i,\; \Atilde_i W_i^+] \in \R^{n_i \times r'}$ has full column rank $r' = n_{0,i} + r_i^+$.
+\end{lemma}
+
+\begin{proof}
+Suppose $B_i K_i \alpha + \Atilde_i W_i^+ \beta = 0$. Left-multiplying by $K_i^T$ (using $K_i^T \Atilde_i = 0$) yields $K_i^T B_i K_i \alpha = 0 \implies \alpha = 0$ since $B_i$ is SPD and $K_i$ has full column rank. Then $\Atilde_i W_i^+ \beta = 0$; left-multiplying by $W_i^{+T}$ gives $\beta = 0$ since $W_i^{+T} \Atilde_i W_i^+ = I_{r_i^+}$.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:inertia_cert}]
+By Lemma~\ref{lem:full_col_rank}, $C_i$ has full column rank $r'$. Applying Gould's bordered matrix inertia theorem \cite[Sec.~2]{gould1985inertia} gives $\In(\Kbord_i(\tau)) = \In(Z^T H_i(\tau) Z) + (r', r', 0)$ for any basis $Z$ of $\nullsp(C_i^T) = U_i \cap \nullsp(W_i^{+T} \Atilde_i)$. Taking negative inertia yields $n_-(\Kbord_i(\tau)) = r' + n_-(Z^T H_i(\tau) Z)$. Since $\Atilde_i$ is SPD on $\range(Z)$, $Z^T(\tau\Atilde_i - B_i)Z \succeq 0 \Leftrightarrow \hat{\tau}_i(W_i) \le \tau \Leftrightarrow n_-(\Kbord_i(\tau)) = r'$, and otherwise $n_-(\Kbord_i(\tau)) - r'$ equals the exact number of generalized eigenvalues of $(Z^T B_i Z, Z^T \Atilde_i Z)$ strictly exceeding $\tau$.
+\end{proof}
+
+\subsection{\texorpdfstring{Proof of Theorem~\ref{thm:predictor_angle}}{Proof of Theorem 6.1}}
+\label{app:proof_t5}
+\begin{proof}
+For $s = 0$, decompose any unit vector $u \in U_i \cap \nullsp(\What^{(0)T}\Atilde_i)$ ($\norm{u}_{\Atilde_i} = 1$) as $u = u_\parallel + u_\perp$ via $\Atilde_i$-orthogonal projection onto $\range(\Wstar)$. Because $B_i \Wstar = \Atilde_i \Wstar \Lambda_*$, the cross term vanishes ($u_\perp^T B_i u_\parallel = 0$), giving $u^T B_i u \le \lambda_{r+1}\norm{u_\perp}_{\Atilde_i}^2 + \lambda_1 \norm{u_\parallel}_{\Atilde_i}^2 \le \lambda_{r+1} + (\lambda_1 - \lambda_{r+1})\sin^2\theta_{\max}$, which proves \eqref{eq:t5_s0}.
+
+Now let $s \ge 1$. Let $V_* = [v_1, \dots, v_r]$ and $V_\perp = [v_{r+1}, \dots, v_{d_i}]$ ($d_i := n_i - n_{0,i}$) collect the complete $\Atilde_i$-orthonormal eigenbasis of $(B_i, \Atilde_i)$ on $U_i$, with diagonal eigenvalue blocks $\Lambda_* = \diag(\lambda_1, \dots, \lambda_r)$ and $\Lambda_\perp = \diag(\lambda_{r+1}, \dots, \lambda_{d_i})$. Because $\theta_{\max}(\What^{(0)}, \Wstar) < \pi/2$, the $r \times r$ matrix $Q_* := V_*^T \Atilde_i \What^{(0)}$ is nonsingular (for $\Atilde_i$-orthonormal $\What^{(0)}$), so $\range(\What^{(0)})$ admits the unique graph basis
+\[
+\widehat{V}^{(0)} := \What^{(0)} Q_*^{-1} = V_* + V_\perp E^{(0)}, \qquad E^{(0)} := (V_\perp^T \Atilde_i \What^{(0)}) Q_*^{-1},
+\]
+whose operator $2$-norm satisfies $\norm{E^{(0)}}_2 = \tan \theta_{\max}$ by the CS decomposition of the pair $(Q_*,\allowbreak V_\perp^T \Atilde_i \What^{(0)})$ \cite{knyazev2002principal}. Since the exact bordered solve \eqref{eq:bordered_power} applies $T_i = (\Atilde_i|_{U_i})^{-1}(B_i|_{U_i})$ on $U_i$ with $T_i V_* = V_* \Lambda_*$ and $T_i V_\perp = V_\perp \Lambda_\perp$, we obtain
+\[
+T_i^s \widehat{V}^{(0)} = \bigl(V_* + V_\perp E^{(s)}\bigr) \Lambda_*^s, \qquad E^{(s)} := \Lambda_\perp^s E^{(0)} \Lambda_*^{-s}.
+\]
+Because $\Lambda_*^s$ is invertible, $\range(\What^{(s)}) = \range(V_* + V_\perp E^{(s)})$. Let $u = V_* c_* + V_\perp c_\perp \in U_i \setminus \{0\}$ satisfy $\What^{(s)T} \Atilde_i u = 0$. Then $(V_* + V_\perp E^{(s)})^T \Atilde_i u = c_* + (E^{(s)})^T c_\perp = 0$, so $c_* = -(E^{(s)})^T c_\perp = -\Lambda_*^{-s} (E^{(0)})^T \Lambda_\perp^s c_\perp$ (with $c_\perp \ne 0$). Using $V_*^T B_i V_\perp = 0$, $\lambda_l \le \lambda_{r+1}$ for all $l > r$, and $u^T \Atilde_i u = \norm{c_*}_2^2 + \norm{c_\perp}_2^2 \ge \norm{c_\perp}_2^2$:
+\begin{align*}
+u^T B_i u - \lambda_{r+1} u^T \Atilde_i u
+&= c_*^T (\Lambda_* - \lambda_{r+1} I) c_* - c_\perp^T (\lambda_{r+1} I - \Lambda_\perp) c_\perp \\
+&\le \norm{(\Lambda_* - \lambda_{r+1} I)^{1/2} \Lambda_*^{-s} (E^{(0)})^T \Lambda_\perp^s c_\perp}_2^2 \\
+&\le \norm{(\Lambda_* - \lambda_{r+1} I)^{1/2} \Lambda_*^{-s}}_2^2 \cdot \norm{E^{(0)}}_2^2 \cdot \norm{\Lambda_\perp^s}_2^2 \cdot \norm{c_\perp}_2^2 \\
+&= \left(\max_{1 \le j \le r} \frac{(\lambda_j - \lambda_{r+1}) \lambda_{r+1}^{2s}}{\lambda_j^{2s}}\right) \tan^2 \theta_{\max} \norm{c_\perp}_2^2 \\
+&= \Phi_s \tan^2 \theta_{\max} \norm{c_\perp}_2^2.
+\end{align*}
+Dividing by $u^T \Atilde_i u \ge \norm{c_\perp}_2^2$ gives the first inequality in \eqref{eq:t5_s_step}. Finally, setting $t := \lambda_{r+1}/\lambda \in (0, 1]$ gives $(\lambda - \lambda_{r+1})(\lambda_{r+1}/\lambda)^{2s} = \lambda_{r+1} t^{2s-1}(1 - t)$. Differentiating with respect to $t$ yields the unique maximum on $(0, 1]$ at $t_* = (2s-1)/(2s)$ (i.e., $\lambda_* = \frac{2s}{2s-1}\lambda_{r+1}$), with maximum value $\lambda_{r+1} (2s-1)^{2s-1} / (2s)^{2s}$ (equal to $\lambda_{r+1}/4$ for $s = 1$). Setting $\hat{\tau}_i(\What^{(1)}) \le \tau$ (when $\lambda_{r+1} < \tau$) yields \eqref{eq:theta_crit_s1}.
+\end{proof}
+
+% =========================================================================
+% APPENDIX B: REPRODUCIBILITY
+% =========================================================================
+\section{Implementation and Reproducibility Details}
+\label{app:reproducibility}
+
+All source code, unit tests, and benchmark scripts are publicly available at \url{https://github.com/LiHuan02/CR-Adapt-GenEO}. All experiments were executed in IEEE 754 double precision using Python \MetaPythonVer, NumPy \MetaNumpyVer, SciPy \MetaScipyVer{} (LAPACK \texttt{dsytrf}/\texttt{dsycon}/\texttt{dsygvx}, SuperLU \texttt{splu}, ARPACK \texttt{eigsh} \cite{lehoucq1998arpack}, \texttt{lobpcg} \cite{knyazev2001toward}), Intel MKL \MetaMklVer{} PARDISO \cite{schenk2004solving, schenk2006fast} (\texttt{mtype=-2} symmetric indefinite inertia and \texttt{mtype=2} SPD local solves), and PyAMG \MetaPyamgVer{} \cite{bell2022pyamg} with single-threaded BLAS and MKL execution (\texttt{OPENBLAS\_\allowbreak NUM\_\allowbreak THREADS}, \texttt{OMP\_\allowbreak NUM\_\allowbreak THREADS}, and \texttt{MKL\_\allowbreak NUM\_\allowbreak THREADS} set to~$1$).
+\begin{itemize}
+    \item \textbf{Stopping Criteria}: On well-conditioned and moderate-scale problems, iterative solvers terminate on relative Euclidean residual $\norm{r_k}_2/\norm{f}_2 \le 10^{-8}$ (E2) or $10^{-7}$ (E3--E4 at $n_g=48, \gamma=10^6$, and E11). On extreme-condition-number and 3D benchmarks (E4 at $n_g = 128$, E6 at $\gamma = 10^7$ and 2D composite elasticity, and E10 in 3D), two-level Schwarz solvers terminate on the verified Meurant--Tich\'y Gauss--Radau relative energy-norm bound (Corollary~\ref{cor:posteriori}), while PyAMG uses its native relative residual stopping (without per-iteration callback SpMV overhead; E6 elasticity also reports exact relative $A$-norm error against direct \texttt{spsolve} for all solvers).
+    \item \textbf{Zero-Drift Automation}: Executing \texttt{python -m src.bench} records all benchmark data in \texttt{output/experiments\_data.json} (in E5's 2D $5\%$ lognormal physical-perturbation benchmark at $n_i = 10{,}000$, perturbed coefficients are clipped to the fixed contrast window $[1, 10^5]$ so $\gamma = 10^5$ remains constant across queries). Running \texttt{python -m src.generate\_\allowbreak tables} and \texttt{python -m src.paper\_\allowbreak figures} then generates \texttt{metrics\_\allowbreak macros.tex}, all 10 tables, and all 10 vector PDF figures with embedded TrueType fonts (\texttt{pdf.\allowbreak fonttype=42}) directly from that log.
+\end{itemize}
+
+\bibliographystyle{spmpsci}
+\bibliography{references}
+
+\end{document}

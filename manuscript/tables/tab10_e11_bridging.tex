@@ -1,0 +1,19 @@
+\begin{table}[htbp]
+\centering
+\caption{Adversarial percolation / thin-fracture breakthrough counterexample (E11, $64 \times 64$, $M = 16$, interior plates $\gamma = 10^6$, newly opened fractures $a = 1.5 \times 10^4$, $\tau = 1.30$, $\mathrm{tol} = 10^{-7}$). Thin vertical fractures across the two middle subdomain rows affect 8 middle subdomains directly ($\delta_{F,i} \le 1.24\%$) and induce tiny $\sim 2 \times 10^{-5}\%$ overlap-halo perturbations on 4 adjacent top-row subdomains (12 deficient subdomains total). Every Frobenius-norm heuristic trigger ($\delta_{\mathrm{heur}} \in \{2\%, 5\%, 10\%\}$) suffers $100\%$ silent false negatives ($0/16$ rebuilt) and a $4.2\times$ PCG iteration blowup vs.\ CR-Adapt ($4.4\times$ vs.\ B2), whereas CR-Adapt detects all $53$ missing modes across the exact $12/16$ affected subdomains (zero false negatives) and restores contrast-independent convergence.}
+\label{tab:e11_bridging}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Method & Repaired & Iters & Total (ms) & Silent FN \\
+\midrule
+Fresh GenEO (B2 Reference) & 16 / 16 & 16 & 554.4 & 0 \\
+Heuristic B7 ($\delta_{\mathrm{heur}} = 2\%$) & 0 / 16 & 71 & 204.5 & 12 (100\%) \\
+Heuristic B7 ($\delta_{\mathrm{heur}} = 5\%$) & 0 / 16 & 71 & 200.4 & 12 (100\%) \\
+Heuristic B7 ($\delta_{\mathrm{heur}} = 10\%$) & 0 / 16 & 71 & 196.9 & 12 (100\%) \\
+\textbf{CR-Adapt (Cached, Standard)} & \textbf{12 / 16} & \textbf{17} & \textbf{429.5} & \textbf{0} \\
+\textbf{CR-Adapt (Prop.~\ref{prop:guard_margin}, $\varepsilon_{\mathrm{g}}=10^{-2}$)} & \textbf{12 / 16} & \textbf{17} & \textbf{426.5} & \textbf{0} \\
+\bottomrule
+\end{tabular}
+\end{table}

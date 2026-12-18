@@ -1,0 +1,23 @@
+\begin{table}[htbp]
+\centering
+\caption{Multi-seed perturbation sweep $\eta \in [0, 0.40]$ ($48 \times 48$, $\gamma = 10^6$, $\mathrm{tol} = 10^{-7}$, 10 seeds $\times$ 16 subdomains = 160 samples/$\eta$). Compares immediate pass rate without vs.\ with 1-step exact bordered power (BP1), mean deficit $\bar{n}_e$, rank inflation, mean/max wall-clock time (ms) of CR-Adapt (BP1) vs.\ B4, and non-convergence rates within 300 iterations for CR-Adapt (BP1), Warm-Start BP2 (B3), and 1-level Schwarz Krylov Recycling (B6).}
+\label{tab:e4_phase}
+\scriptsize
+\setlength{\tabcolsep}{2.0pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}cccccccccc@{}}
+\toprule
+$\eta$ & Raw/BP1 (\%) & $\bar{n}_e$ & $N_c/r^*$ & CR Mean/Max (ms) & B4 Mean/Max (ms) & B4 Reb. & CR F. & B3 F. & B6 F. \\
+\midrule
+0.00 & 100.0/\textbf{100.0} & 0.00 & 1.00 & 151.8/185.5 & 55.5/58.2 & 0\% & 0\% & 0\% & 0\% \\
+0.02 & 74.4/\textbf{99.4} & 0.26 & 1.01 & 146.9/153.3 & 56.0/60.0 & 0\% & 0\% & 0\% & 0\% \\
+0.05 & 70.0/\textbf{95.0} & 0.30 & 1.00 & 158.4/181.0 & 61.3/79.4 & 0\% & 0\% & 0\% & 0\% \\
+0.10 & 57.5/\textbf{78.8} & 0.62 & 1.02 & 167.3/182.7 & 66.9/77.9 & 0\% & 0\% & 0\% & 10\% \\
+0.15 & 49.4/\textbf{74.4} & 0.73 & 1.03 & 173.2/208.0 & 66.3/72.0 & 0\% & 0\% & 0\% & 10\% \\
+0.20 & 46.9/\textbf{67.5} & 1.01 & 1.06 & 180.9/197.7 & 77.4/96.3 & 0\% & 0\% & 0\% & 0\% \\
+0.30 & 40.0/\textbf{60.6} & 1.28 & 1.05 & 194.4/226.8 & 78.0/91.0 & 0\% & 0\% & 0\% & 30\% \\
+0.40 & 26.9/\textbf{41.9} & 1.69 & 1.05 & 206.1/243.4 & 103.2/308.7 & 10\% & 0\% & 0\% & 10\% \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
